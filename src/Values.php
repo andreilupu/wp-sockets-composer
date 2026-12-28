@@ -124,21 +124,35 @@ class Values {
 
 	/**
 	 * Turn a stored value into schema form. Secret repeater children are left out.
+	 * A value that cannot be read as the field's schema gives the field's default.
 	 *
 	 * @param array $field  Field definition.
 	 * @param mixed $stored Stored value.
 	 * @return mixed
 	 */
 	public static function prepare( array $field, $stored ) {
+		$repeater = 'repeater' === $field['kind'];
+		// The declared default may be in a legacy form too.
+		$field['default'] = self::cast( $field, $field['default'] );
+
 		if ( $field['prepare_callback'] ) {
 			$value = call_user_func( $field['prepare_callback'], $stored );
-		} elseif ( 'repeater' === $field['kind'] ) {
-			$value = self::prepare_rows( $field['children'], $stored );
+		} elseif ( $repeater ) {
+			// Anything but an array would become an empty list, which passes.
+			$value = is_array( $stored ) ? self::prepare_rows( $field['children'], $stored ) : $stored;
 		} else {
 			$value = self::cast( $field, $stored );
 		}
 
-		return 'repeater' === $field['kind'] ? self::strip_secrets( $field['children'], $value ) : $value;
+		if ( $repeater && is_array( $value ) ) {
+			$value = self::strip_secrets( $field['children'], $value );
+		}
+
+		if ( is_wp_error( self::validate( $field, $value ) ) ) {
+			$value = $field['default'];
+		}
+
+		return $repeater ? self::strip_secrets( $field['children'], $value ) : $value;
 	}
 
 	/**
@@ -158,12 +172,12 @@ class Values {
 	 * @return mixed
 	 */
 	private static function cast_boolean( $value ) {
-		// 'on' is what an HTML checkbox submits.
+		// 'on' and 'off' are spellings older settings pages stored.
 		if ( in_array( $value, array( true, 1, '1', 'on', 'true' ), true ) ) {
 			return true;
 		}
 
-		return in_array( $value, array( false, 0, '0', '', 'false' ), true ) ? false : $value;
+		return in_array( $value, array( false, 0, '0', '', 'false', 'off', null ), true ) ? false : $value;
 	}
 
 	/**

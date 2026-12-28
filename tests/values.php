@@ -198,7 +198,7 @@ check( 'non-numeric number rejected', 'abc' === Values::cast( $bare['amount'], '
 check( 'unrecognised boolean rejected', 'maybe' === Values::cast( $f['enabled'], 'maybe' ) && 'maybe' === Values::sanitize( $f['enabled'], 'maybe' ) && $rejected( $f['enabled'], 'maybe' ) );
 check( 'array for text rejected', array( 'x' ) === Values::cast( $f['title'], array( 'x' ) ) && array( 'x' ) === Values::sanitize( $f['title'], array( 'x' ) ) && $rejected( $f['title'], array( 'x' ) ) && $rejected( $f['notes'], array( 'x' ) ) );
 check( 'fraction for integer rejected', '2.5' === Values::cast( $form['size'], '2.5' ) && $rejected( $form['size'], 2.5 ) && 3 === Values::cast( $form['size'], '3.0' ) );
-check( 'only the listed booleans are cast', 'off' === Values::cast( $f['enabled'], 'off' ) && null === Values::cast( $f['enabled'], null ) && false === Values::cast( $f['enabled'], 'false' ) && true === Values::cast( $f['enabled'], 1 ) );
+check( 'only the listed booleans are cast', 'no' === Values::cast( $f['enabled'], 'no' ) && false === Values::cast( $f['enabled'], 'off' ) && false === Values::cast( $f['enabled'], null ) && false === Values::cast( $f['enabled'], 'false' ) && true === Values::cast( $f['enabled'], 1 ) );
 check( 'null is not an empty string or list', null === Values::cast( $f['title'], null ) && null === Values::cast( $f['mode'], null ) && null === Values::cast( $f['rows'], null ) );
 $strings = true;
 foreach ( array( 'mail', 'link', 'tint', 'pass' ) as $id ) {
@@ -266,4 +266,23 @@ $custom = Fields::from_page(
 check( 'custom anyOf mismatch not replaced', 'abc' === Values::sanitize( $custom['either'], 'abc' ) && $rejected( $custom['either'], 'abc' ) );
 check( 'custom duplicate items not replaced', array( 'a', 'a' ) === Values::sanitize( $custom['unique'], array( 'a', 'a' ) ) && $rejected( $custom['unique'], array( 'a', 'a' ) ) );
 check( 'custom number not zeroed', 'abc' === Values::sanitize( $custom['ratio'], 'abc' ) && $rejected( $custom['ratio'], 'abc' ) );
+// Reading always yields a value that matches the schema.
+$on = $f['enabled'];
+// A default unlike false shows which of the two a read returned.
+$on['default'] = '1';
+check( 'stored off and null read as false', false === Values::prepare( $on, 'off' ) && false === Values::prepare( $on, null ) );
+check( 'unreadable checkbox reads as the cast default', true === Values::prepare( $on, 'maybe' ) );
+check( 'unreadable number reads as the cast default', 3 === Values::prepare( $f['count'], 'abc' ) && 3 === Values::prepare( $f['count'], 99 ) && null === Values::prepare( $bare['amount'], 'abc' ) );
+check( 'unreadable string and select read as the default', 'Hello' === Values::prepare( $f['title'], array( 'x' ) ) && 'a' === Values::prepare( $f['mode'], 'zzz' ) );
+$listed            = $f['rows'];
+$listed['default'] = array( array( 'name' => 'd' ) );
+check( 'unreadable repeater reads as the default', $listed['default'] === Values::prepare( $listed, 'x' ) && $listed['default'] === Values::prepare( $listed, null ) );
+check( 'unreadable row value reads as the child default', array( array( 'qty' => null ) ) === Values::prepare( $f['rows'], array( array( 'qty' => 'abc' ) ) ) );
+$called                     = $f['count'];
+$called['prepare_callback'] = function () {
+	return 'abc';
+};
+$broken                     = $listed;
+$broken['prepare_callback'] = $called['prepare_callback'];
+check( 'a prepare_callback result is checked too', 3 === Values::prepare( $called, 1 ) && $listed['default'] === Values::prepare( $broken, array() ) );
 finish();
