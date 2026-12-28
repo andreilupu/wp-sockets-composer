@@ -117,7 +117,9 @@ The PHP library knows nothing about a custom type, so abilities leave the field 
 ]
 ```
 
-With a `schema`, saves from the settings screen are validated against it too; without one, the value is stored as received. Strings are not stripped of HTML unless you set `sanitize_callback`.
+With a `schema`, saves from the settings screen are validated against it too; without one, nothing is validated. `sanitize_callback` runs in both cases, and what it returns is stored; if it returns `null` or a `WP_Error`, the field keeps its stored value. Without a `sanitize_callback` the value is stored as received, and strings are not stripped of HTML.
+
+A custom type that renders `children` needs nothing for them: they are validated, and seen by abilities, as fields of their own types. If it stores a value under its own id too, that value needs a `schema` like any other. In a repeater, such a type without a `schema` still leaves the whole repeater out of abilities.
 
 ### Filters
 
@@ -126,7 +128,7 @@ Add these before abilities are first used, for example when your plugin loads.
 | Filter | Arguments | Default | Use |
 |---|---|---|---|
 | `wp_sockets_abilities_enabled` | `$enabled`, `$page_slug`, `$config` | The page's config | Switch a page's abilities off. It cannot switch them on for a page without `abilities`. |
-| `wp_sockets_history_limit` | `$limit`, `$option_name` | `10` | Number of changes kept for undo, per option. `0` keeps none. |
+| `wp_sockets_history_limit` | `$limit`, `$option_name`, `$page_slug` | `10` | Number of changes kept for undo, per page. `0` keeps none. |
 | `wp_sockets_repeater_max_rows` | `$max`, `$field_id` | `100` | Most rows a repeater accepts. |
 
 ```php
