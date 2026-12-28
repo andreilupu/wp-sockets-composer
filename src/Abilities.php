@@ -76,7 +76,7 @@ class Abilities {
 		$enabled   = false;
 
 		// The filter cannot switch on a page whose developer never asked for abilities.
-		if ( is_array( $abilities ) || $abilities ) {
+		if ( $abilities ) {
 			$enabled = $args['enabled'] ?? true;
 			if ( is_callable( $enabled ) ) {
 				$enabled = call_user_func( $enabled );
@@ -513,9 +513,13 @@ class Abilities {
 	 * @return \WP_Error
 	 */
 	private static function refusal( array $config, array $fields, string $id ): \WP_Error {
-		$listed = (array) ( $config['exclude_from_abilities'] ?? array() );
+		$listed   = Fields::exclusions( $config );
+		$excluded = isset( $fields[ $id ] )
+			? Fields::is_excluded( $fields[ $id ], $listed )
+			// A container or a repeater's child, unless the entry names nothing at all.
+			: in_array( $id, $listed, true ) && ! in_array( $id, Fields::unknown_exclusions( $config ), true );
 
-		if ( in_array( $id, $listed, true ) || array_intersect( $fields[ $id ]['ancestors'] ?? array(), $listed ) ) {
+		if ( $excluded ) {
 			return new \WP_Error(
 				'wp_sockets_field_excluded',
 				sprintf( 'The field "%s" is not available to abilities.', $id ),
@@ -572,9 +576,14 @@ class Abilities {
 			if ( $typos ) {
 				self::report( sprintf( 'Page "%s": "exclude_from_abilities" names no such field: %s.', $slug, implode( ', ', $typos ) ) );
 			}
+
+			$repeaters = Fields::excluded_by_child( $config, $fields );
+			if ( $repeaters ) {
+				self::report( sprintf( 'Page "%s": "exclude_from_abilities" names a child of a repeater, so the whole repeater was excluded: %s.', $slug, implode( ', ', $repeaters ) ) );
+			}
 		}
 
-		$untyped = self::untyped( $fields, (array) ( $config['exclude_from_abilities'] ?? array() ) );
+		$untyped = self::untyped( $fields, Fields::exclusions( $config ) );
 		if ( $untyped ) {
 			self::report( sprintf( 'Page "%s": custom fields without a "schema" are left out of abilities: %s.', $slug, implode( ', ', $untyped ) ) );
 		}
@@ -599,6 +608,8 @@ class Abilities {
 					},
 					'meta'                => array(
 						'show_in_rest'    => true,
+						// Tells clients the ability is meant for them. WordPress 7.0 keeps it as unknown meta.
+						'public'          => (bool) ( is_array( $config['abilities'] ) ? $config['abilities']['public'] ?? true : true ),
 						// Never destructive and idempotent at once: WordPress would run it over DELETE.
 						'annotations'     => array(
 							'readonly'    => $readonly,
@@ -835,20 +846,22 @@ class Abilities {
 	/**
 	 * Ids of the fields, and repeater children, that have no schema.
 	 *
-	 * @param array $fields   Definitions.
-	 * @param array $excluded Ids the developer excluded, which need no notice.
+	 * @param array    $fields   Definitions.
+	 * @param string[] $excluded Ids the developer excluded, which need no notice.
+	 * @param bool     $in_row   Whether these are children of a repeater.
 	 * @return string[]
 	 */
-	private static function untyped( array $fields, array $excluded ): array {
+	private static function untyped( array $fields, array $excluded, bool $in_row = false ): array {
 		$ids = array();
 		foreach ( $fields as $id => $field ) {
-			if ( in_array( $field['id'], $excluded, true ) || array_intersect( $field['ancestors'], $excluded ) ) {
+			if ( Fields::is_excluded( $field, $excluded ) ) {
 				continue;
 			}
-			if ( ! $field['known'] ) {
+			// A custom container most likely stores nothing itself. In a row it still hides the repeater.
+			if ( ! $field['known'] && ( $in_row || ! $field['nests'] ) ) {
 				$ids[] = (string) $id;
 			}
-			$ids = array_merge( $ids, self::untyped( $field['children'], array() ) );
+			$ids = array_merge( $ids, self::untyped( $field['children'], $excluded, true ) );
 		}
 
 		return $ids;

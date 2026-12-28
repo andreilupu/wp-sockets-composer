@@ -10,6 +10,45 @@ require __DIR__ . '/lib.php';
 use WPSockets\Core\{Abilities, Core};
 use function WPSockets\Core\wp_sockets_register_page;
 
+// Everything the package reports while abilities register, on the first use below.
+$reported = array();
+add_action(
+	'doing_it_wrong_run',
+	function ( $function_name, $message ) use ( &$reported ) {
+		$reported[] = $message;
+	},
+	10,
+	2
+);
+$page = function ( $slug, $abilities, $sockets, $excluded = array() ) {
+	wp_sockets_register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => $sockets, 'abilities' => $abilities, 'exclude_from_abilities' => $excluded ) );
+};
+$text = function ( $id ) {
+	return array( 'id' => $id, 'type' => 'text' );
+};
+$types = array(
+	'toggle'      => true,
+	'boolean'     => true,
+	'radio'       => 'b',
+	'toggleGroup' => 'b',
+	'integer'     => 4,
+	'email'       => 'a@example.test',
+	'url'         => 'https://example.test/a%20b',
+	'password'    => 'p<ss %41',
+	'color'       => '#ffffff',
+	'date'        => '2026-12-28',
+	'datetime'    => '2026-12-28T10:00:00',
+);
+$form  = array();
+foreach ( array_keys( $types ) as $type ) {
+	$form[] = array( 'id' => 'f_' . $type, 'type' => $type, 'choices' => array( 'a', 'b' ), 'max' => 5 );
+}
+$page( 'fx-form', true, array( array( 'id' => 'form', 'type' => 'dataform', 'children' => $form ) ) );
+$page( 'fx-form-shut', true, array( array( 'id' => 'form', 'type' => 'dataform', 'children' => $form ), $text( 'open' ) ), array( 'form' ) );
+$page( 'fx-typo', array( 'only' => array( 'get', 'delete' ), 'public' => false ), array( $text( 'a' ), array( 'id' => 'shape', 'type' => 'fx_custom' ), array( 'id' => 'box', 'type' => 'fx_box', 'children' => array( $text( 'boxed' ) ) ) ) );
+$page( 'fx-creds', true, array( $text( 'a' ), array( 'id' => 'creds', 'type' => 'repeater', 'children' => array( $text( 'token' ) ) ) ), array( 'token' ) );
+$page( 'fx-empty', array(), array( $text( 'a' ) ) );
+
 fx_reset();
 $pages = Core::instance()->get_pages();
 fx_seed( 'fx_basic_settings', array( 'title' => 'T', 'enabled' => '1', 'license_key' => 'LK', 'api_key' => 'SECRET', 'wipe' => true ) );
@@ -24,6 +63,22 @@ check( 'disabled by callable registers nothing', array() === preg_grep( '#^fx-le
 check( 'default namespace comes from the option id', 'fx-basic-settings' === Abilities::options( 'fx-basic', $pages['fx-basic'] )['namespace'] );
 $ann = $get->get_meta_item( 'annotations' );
 check( 'get is readonly and in REST', true === $ann['readonly'] && true === $get->get_meta_item( 'show_in_rest' ) );
+check( 'abilities are public, unless the page opts out', true === $get->get_meta_item( 'public' ) && false === wp_get_ability( 'fx-typo/get-settings' )->get_meta_item( 'public' ) && true === wp_get_ability( 'fx-typo/get-settings' )->get_meta_item( 'show_in_rest' ) );
+check( 'an empty abilities array registers nothing', array() === preg_grep( '#^fx-empty/#', $all ) && false === Abilities::options( 'fx-empty', $pages['fx-empty'] )['enabled'] );
+check( 'any other array is on unless it says otherwise', Abilities::options( 'x', array( 'abilities' => array( 'prefix' => 'p' ) ) )['enabled'] && ! Abilities::options( 'x', array( 'abilities' => array( 'enabled' => false ) ) )['enabled'] );
+$told = function ( ...$parts ) use ( &$reported ) {
+	foreach ( $reported as $message ) {
+		if ( count( $parts ) === count( array_filter( $parts, function ( $part ) use ( $message ) { return false !== strpos( html_entity_decode( $message, ENT_QUOTES ), $part ); } ) ) ) {
+			return true;
+		}
+	}
+	return false;
+};
+check( 'a name clash is reported', $told( 'fx-clash', 'fx-basic-settings/describe-settings', 'already registered' ) );
+check( 'an unknown "only" entry is reported', $told( 'fx-typo', '"only"', 'delete' ) );
+check( 'a type without a schema is reported, a container is not', $told( 'fx-typo', '"schema"', ': shape.' ) );
+check( 'an exclusion that names nothing is reported', $told( 'fx-basic', 'no such field: no_such_field.' ) );
+check( 'a repeater excluded by its child is reported as such', $told( 'fx-creds', 'child', ': creds.' ) && ! $told( 'fx-creds', 'no such field' ) );
 $v = $get->execute( array() )['values'];
 check( 'stored value read', 'T' === $v['title'] );
 check( 'string boolean read as boolean', true === $v['enabled'] );
@@ -34,6 +89,10 @@ $e = $get->execute( array( 'fields' => array( 'license_key' ) ) );
 check( 'asking for an excluded field is refused', is_wp_error( $e ) && 'wp_sockets_field_excluded' === $e->get_error_code() );
 $e = $get->execute( array( 'fields' => array( 'nope' ) ) );
 check( 'asking for an unknown field is refused', is_wp_error( $e ) && 'wp_sockets_field_unknown' === $e->get_error_code() );
+check( 'an exclusion entry that matches nothing is an unknown field', 'wp_sockets_field_unknown' === $get->execute( array( 'fields' => array( 'no_such_field' ) ) )->get_error_code() );
+check( 'an excluded group is refused as excluded', 'wp_sockets_field_excluded' === $get->execute( array( 'fields' => array( 'danger_zone' ) ) )->get_error_code() );
+$creds = wp_get_ability( 'fx-creds/get-settings' );
+check( 'a repeater excluded by its child is refused, and so is the child', array( 'a' ) === array_keys( $creds->execute( array() )['values'] ) && 'wp_sockets_field_excluded' === $creds->execute( array( 'fields' => array( 'creds' ) ) )->get_error_code() && 'wp_sockets_field_excluded' === $creds->execute( array( 'fields' => array( 'token' ) ) )->get_error_code() );
 check( 'asking for a secret returns nothing', array() === $get->execute( array( 'fields' => array( 'api_key' ) ) )['values'] );
 $d   = wp_get_ability( 'fx-basic-settings/describe-settings' )->execute( array() );
 $ids = wp_list_pluck( $d['fields'], 'id' );
@@ -65,20 +124,29 @@ check( 'describe recurses into nested repeaters', 'inner' === ( $deep['id'] ?? '
 check( 'a child keeps its choices and limits', array( 'a', 'b' ) === ( $by['rows']['children'][0]['choices'] ?? null ) && 1 === ( $by['rows']['children'][1]['min'] ?? null ) );
 check( 'a secret repeater describes no children', false === ( $by['vault']['readable'] ?? null ) && ! isset( $by['vault']['children'] ) );
 
+// The types only a dataform has.
+$sent = array();
+foreach ( $types as $type => $value ) {
+	$sent[ 'f_' . $type ] = $value;
+}
+$shown = array_diff_key( $sent, array( 'f_password' => 1 ) );
+$by    = array_column( wp_get_ability( 'fx-form/describe-settings' )->execute( array() )['fields'], null, 'id' );
+check( 'describe lists the dataform types', array_keys( $sent ) === array_keys( $by ) && 'toggle' === $by['f_toggle']['type'] && array( 'a', 'b' ) === $by['f_radio']['choices'] && 5 === $by['f_integer']['max'] );
+check( 'a dataform password is described as a secret', false === $by['f_password']['readable'] && false === $by['f_password']['has_value'] && ! array_key_exists( 'default', $by['f_password'] ) );
+$r = wp_get_ability( 'fx-form/get-settings' )->execute( array() );
+check( 'get reads the empty values of the dataform types', ! is_wp_error( $r ) && array_keys( $shown ) === array_keys( $r['values'] ) && false === $r['values']['f_toggle'] && null === $r['values']['f_integer'] && '' === $r['values']['f_radio'] );
+$r = wp_get_ability( 'fx-form/update-settings' )->execute( array( 'values' => $sent ) );
+check( 'update writes the dataform types', ! is_wp_error( $r ) && array_keys( $sent ) === $r['changed'] && $shown === $r['values'] && get_option( 'fx-form' ) === $sent );
+check( 'get reads them back', wp_get_ability( 'fx-form/get-settings' )->execute( array() )['values'] === $shown );
+check( 'the password is not in the history', false === strpos( wp_json_encode( get_option( 'fx-form_wp_sockets_history' ), JSON_UNESCAPED_SLASHES ), 'p<ss' ) );
+check( 'an excluded dataform hides its fields', array( 'open' ) === array_keys( wp_get_ability( 'fx-form-shut/get-settings' )->execute( array() )['values'] ) );
+fx_reset();
+
 add_filter( 'wp_sockets_abilities_enabled', '__return_false' );
 $off = Abilities::can( 'fx-basic' );
 check( 'filter switches a page off', is_wp_error( $off ) && 'wp_sockets_abilities_disabled' === $off->get_error_code() );
 remove_filter( 'wp_sockets_abilities_enabled', '__return_false' );
 
-$reported = array();
-add_action(
-	'doing_it_wrong_run',
-	function ( $function_name, $message ) use ( &$reported ) {
-		$reported[] = $message;
-	},
-	10,
-	2
-);
 wp_sockets_register_page( 'fx-late', array( 'page_title' => 'Late', 'menu_title' => 'Late', 'abilities' => true, 'sockets' => array() ) );
 check( 'a page registered too late is reported', 1 === count( preg_grep( '/fx-late/', $reported ) ) && ! wp_has_ability( 'fx-late/get-settings' ) );
 

@@ -177,11 +177,32 @@ foreach ( $native as $type => $expected ) {
 	$field = $d[ 'f_' . $type ];
 	check(
 		"dataform {$type} is built in",
-		true === $field['known'] && $expected[0] === $field['schema'] && $expected[1] === $field['default'] && false === $field['secret'] && isset( $dv[ 'f_' . $type ] )
+		true === $field['known'] && $expected[0] === $field['schema'] && $expected[1] === $field['default'] && ( 'password' === $type ) === $field['secret'] && isset( $dv[ 'f_' . $type ] )
 	);
 }
 $outside = Fields::from_page( array( 'sockets' => $children ) );
 check( 'the same type outside a dataform is custom', false === $outside['f_color']['known'] && false === $outside['f_integer']['known'] );
+$children[7]['secret'] = false;
+$form['sockets'][0]['children'] = $children;
+check( 'a password can opt out of being secret', 'password' === $children[7]['type'] && false === Fields::from_page( $form )['f_password']['secret'] );
+
+// A repeater is excluded with any of its children, at any depth. Ids may be written as integers.
+$listed = array(
+	'exclude_from_abilities' => array( 'token', 'deep', 'row_box', 12, 34 ),
+	'sockets'                => array(
+		$repeater( 'creds', array( $name, $token ) ),
+		$repeater( 'outer', array( $repeater( 'mid', array( array( 'id' => 'deep', 'type' => 'text' ) ) ) ) ),
+		$repeater( 'boxed', array( array( 'id' => 'row_box', 'type' => 'group', 'children' => array( $name ) ) ) ),
+		$repeater( 'open', array( $name ) ),
+		array( 'id' => '12', 'type' => 'text' ),
+	),
+);
+$l      = Fields::from_page( $listed );
+check( 'an excluded child excludes its repeater, at any depth', array( 'open' ) === array_keys( Fields::visible( $listed, $l ) ) );
+check( 'the repeaters excluded that way are named', array( 'creds', 'outer', 'boxed' ) === Fields::excluded_by_child( $listed, $l ) );
+check( 'only an entry that names nothing is unknown, integer or not', array( '34' ) === Fields::unknown_exclusions( $listed ) );
+$listed['exclude_from_abilities'][] = 'creds';
+check( 'a repeater named itself is not reported', array( 'outer', 'boxed' ) === Fields::excluded_by_child( $listed, $l ) );
 
 // Containers the package does not model.
 $boxed = array(

@@ -86,16 +86,83 @@ class Fields {
 	 * @return array
 	 */
 	public static function visible( array $config, array $fields ): array {
-		$excluded = (array) ( $config['exclude_from_abilities'] ?? array() );
+		$excluded = self::exclusions( $config );
 
 		return array_filter(
 			$fields,
 			function ( array $field ) use ( $excluded ) {
-				return self::is_typed( $field )
-					&& ! in_array( $field['id'], $excluded, true )
-					&& ! array_intersect( $field['ancestors'], $excluded );
+				return self::is_typed( $field ) && ! self::is_excluded( $field, $excluded );
 			}
 		);
+	}
+
+	/**
+	 * The ids a page keeps from abilities, as strings: field ids are.
+	 *
+	 * @param array $config Page config.
+	 * @return string[]
+	 */
+	public static function exclusions( array $config ): array {
+		return array_map( 'strval', array_filter( (array) ( $config['exclude_from_abilities'] ?? array() ), 'is_scalar' ) );
+	}
+
+	/**
+	 * Whether a field is excluded: itself, through a container, or through a child at any depth.
+	 * Rows are read and replaced whole, so a repeater cannot hide one child.
+	 *
+	 * @param array    $field    Field definition.
+	 * @param string[] $excluded Ids from exclusions().
+	 * @return bool
+	 */
+	public static function is_excluded( array $field, array $excluded ): bool {
+		return self::is_named( $field, $excluded ) || self::has_excluded_child( $field, $excluded );
+	}
+
+	/**
+	 * Ids of the repeaters that are excluded only because a child was named.
+	 *
+	 * @param array $config Page config.
+	 * @param array $fields Definitions from from_page().
+	 * @return string[]
+	 */
+	public static function excluded_by_child( array $config, array $fields ): array {
+		$excluded = self::exclusions( $config );
+		$ids      = array();
+		foreach ( $fields as $field ) {
+			if ( ! self::is_named( $field, $excluded ) && self::has_excluded_child( $field, $excluded ) ) {
+				$ids[] = $field['id'];
+			}
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Whether a list of ids has a field's own, or that of a container it is in.
+	 *
+	 * @param array    $field Field definition.
+	 * @param string[] $ids   Ids.
+	 * @return bool
+	 */
+	private static function is_named( array $field, array $ids ): bool {
+		return in_array( $field['id'], $ids, true ) || array_intersect( $field['ancestors'], $ids );
+	}
+
+	/**
+	 * Whether a repeater has an excluded child, at any depth.
+	 *
+	 * @param array    $field    Field definition.
+	 * @param string[] $excluded Ids from exclusions().
+	 * @return bool
+	 */
+	private static function has_excluded_child( array $field, array $excluded ): bool {
+		foreach ( $field['children'] as $child ) {
+			if ( self::is_excluded( $child, $excluded ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -116,19 +183,27 @@ class Fields {
 	}
 
 	/**
-	 * Excluded ids that match no field and no group.
+	 * Excluded ids that match no field, no container and no repeater child.
 	 *
 	 * @param array $config Page config.
-	 * @return array
+	 * @return string[]
 	 */
 	public static function unknown_exclusions( array $config ): array {
 		$fields     = array();
 		$containers = array();
 		self::walk( $config['sockets'] ?? array(), self::TOP_LEVEL, $fields, $containers );
 
-		$ids = array_merge( array_map( 'strval', array_keys( $fields ) ), $containers );
+		$unknown = array();
+		foreach ( array_diff( self::exclusions( $config ), $containers ) as $id ) {
+			foreach ( $fields as $field ) {
+				if ( self::is_excluded( $field, array( $id ) ) ) {
+					continue 2;
+				}
+			}
+			$unknown[] = $id;
+		}
 
-		return array_values( array_diff( (array) ( $config['exclude_from_abilities'] ?? array() ), $ids ) );
+		return $unknown;
 	}
 
 	/**
@@ -276,7 +351,8 @@ class Fields {
 		}
 
 		// Rows are replaced whole, so one secret anywhere in them makes the repeater write-only.
-		$secret = ! empty( $socket['secret'] ?? $around['secret'] ) || in_array( true, array_column( $children, 'secret' ), true );
+		// A password is secret unless its socket says otherwise.
+		$secret = ! empty( $socket['secret'] ?? ( $around['secret'] || ( 'password' === $type && $around['dataform'] ) ) ) || in_array( true, array_column( $children, 'secret' ), true );
 
 		$sanitize = $socket['sanitize_callback'] ?? null;
 		$prepare  = $socket['prepare_callback'] ?? null;
