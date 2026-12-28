@@ -316,15 +316,106 @@ class Abilities {
 	}
 
 	/**
+	 * The undo ability: put back the values from before the page's newest change. All or nothing.
+	 *
+	 * @param string $slug Page slug.
+	 * @return array|\WP_Error Keys: values, restored (ids), not_restored (ids of fields left as they are).
+	 */
+	public static function undo( string $slug ) {
+		$config = Core::instance()->get_pages()[ $slug ] ?? array();
+		$option = Fields::option_name( $slug, $config );
+		$entry  = History::latest( $option, $slug );
+
+		if ( null === $entry ) {
+			return new \WP_Error( 'wp_sockets_nothing_to_undo', 'There is no change to undo.', array( 'status' => 409 ) );
+		}
+
+		$current = self::read_values( $slug );
+		$before  = array();
+		// A secret's old value was never recorded.
+		$not_restored = array_values( (array) ( $entry['secrets'] ?? array() ) );
+		$conflicts    = array();
+
+		foreach ( $entry['changes'] as $id => $change ) {
+			// Excluded, removed or made secret since the change: not ours to write any more.
+			if ( ! array_key_exists( $id, $current ) ) {
+				$not_restored[] = (string) $id;
+				continue;
+			}
+			if ( $current[ $id ] !== $change['after'] ) {
+				$conflicts[] = (string) $id;
+			}
+			$before[ $id ] = $change['before'];
+		}
+
+		if ( $conflicts ) {
+			return new \WP_Error(
+				'wp_sockets_undo_conflict',
+				sprintf( 'Changed since, so nothing was undone: %s.', implode( ', ', $conflicts ) ),
+				array(
+					'status' => 409,
+					'fields' => $conflicts,
+				)
+			);
+		}
+
+		if ( $before ) {
+			$result = self::apply( $slug, $before, 'undo', false );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+		}
+
+		History::pop( $option, $slug );
+
+		return array(
+			'values'       => self::read_values( $slug ),
+			'restored'     => array_map( 'strval', array_keys( $before ) ),
+			'not_restored' => $not_restored,
+		);
+	}
+
+	/**
+	 * The reset ability: put fields back to their defaults.
+	 *
+	 * @param string $slug  Page slug.
+	 * @param array  $input Ability input: optionally `fields`, a list of ids.
+	 * @return array|\WP_Error
+	 */
+	public static function reset( string $slug, array $input ) {
+		$config  = Core::instance()->get_pages()[ $slug ] ?? array();
+		$fields  = Fields::from_page( $config );
+		$visible = Fields::visible( $config, $fields );
+		$stored  = get_option( Fields::option_name( $slug, $config ) );
+		$stored  = is_array( $stored ) ? $stored : array();
+
+		$defaults = Values::defaults( $visible );
+		$target   = array();
+		foreach ( (array) ( $input['fields'] ?? array_keys( $defaults ) ) as $id ) {
+			if ( ! isset( $visible[ $id ] ) ) {
+				return self::refusal( $config, $fields, (string) $id );
+			}
+			// A secret never stored is already at its default: writing it would count as a change.
+			if ( $visible[ $id ]['secret'] && ! array_key_exists( $id, $stored ) ) {
+				continue;
+			}
+			$target[ $id ] = $defaults[ $id ];
+		}
+
+		return self::apply( $slug, $target, 'reset' );
+	}
+
+	/**
 	 * Write new values and record the change. All or nothing.
 	 * The caller checks permission; which fields may be written is checked here.
 	 *
 	 * @param string $slug       Page slug.
 	 * @param array  $new_values Field id to value in schema form.
 	 * @param string $ability    What is recorded in history: update or reset.
+	 * @param bool   $record     Whether to record the change. Undo does not.
 	 * @return array|\WP_Error Keys: values (every readable field), previous (changed readable fields), changed (ids).
 	 */
-	public static function apply( string $slug, array $new_values, string $ability ) {
+	public static function apply( string $slug, array $new_values, string $ability, bool $record = true ) {
 		$config  = Core::instance()->get_pages()[ $slug ] ?? array();
 		$fields  = Fields::from_page( $config );
 		$visible = Fields::visible( $config, $fields );
@@ -378,7 +469,7 @@ class Abilities {
 			$changed[] = (string) $id;
 		}
 
-		if ( $changed ) {
+		if ( $record && $changed ) {
 			History::push(
 				$option,
 				array(
@@ -571,11 +662,6 @@ class Abilities {
 			)
 		);
 
-		// Replaced by the real callbacks when undo and reset are implemented.
-		$stub = function () {
-			return new \WP_Error( 'wp_sockets_not_implemented', 'This ability is not implemented yet.', array( 'status' => 501 ) );
-		};
-
 		return array(
 			'describe' => array(
 				'label'            => sprintf( 'Describe %s settings', $title ),
@@ -634,17 +720,21 @@ class Abilities {
 					array(
 						'values'       => $values,
 						'restored'     => $ids,
-						'not_restored' => array_merge( $ids, array( 'description' => 'Secret fields, which still hold their new values.' ) ),
+						'not_restored' => array_merge( $ids, array( 'description' => 'Changed fields left as they are: secrets, and fields abilities may no longer write.' ) ),
 					)
 				),
-				'execute_callback' => $stub,
+				'execute_callback' => function () use ( $slug ) {
+					return self::undo( $slug );
+				},
 			),
 			'reset'    => array(
 				'label'            => sprintf( 'Reset %s settings', $title ),
-				'description'      => sprintf( 'Overwrites settings of %s with their defaults: the named fields, or every field if none are named.', $title ),
+				'description'      => sprintf( 'Overwrites settings of %s with their defaults: the named fields, or every field if none are named. A secret that is reset cannot be put back.', $title ),
 				'input_schema'     => $by_fields,
 				'output_schema'    => $changes,
-				'execute_callback' => $stub,
+				'execute_callback' => function ( $input ) use ( $slug ) {
+					return self::reset( $slug, (array) $input );
+				},
 			),
 		);
 	}

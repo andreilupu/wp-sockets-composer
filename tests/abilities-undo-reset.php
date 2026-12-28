@@ -1,0 +1,152 @@
+<?php
+/**
+ * The undo and reset abilities.
+ *
+ * @package WPSockets\Core
+ */
+
+require __DIR__ . '/lib.php';
+
+use function WPSockets\Core\wp_sockets_register_page;
+
+/**
+ * Whether a result is an error with this code.
+ *
+ * @param mixed  $result Result.
+ * @param string $code   Expected code.
+ * @return bool
+ */
+function fx_code( $result, string $code ): bool {
+	return is_wp_error( $result ) && $code === $result->get_error_code();
+}
+
+// Two pages sharing one option, registered before anything asks for abilities.
+$page = function ( $slug, $prefix, $sockets ) {
+	wp_sockets_register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'id' => 'fx_pair', 'sockets' => $sockets, 'abilities' => array( 'prefix' => $prefix ) ) );
+};
+$page(
+	'fx-pair-a',
+	'a',
+	array(
+		array(
+			'id'                => 'flag',
+			'type'              => 'checkbox',
+			'sanitize_callback' => function ( $value ) {
+				return $value ? 'yes' : 'no';
+			},
+			'prepare_callback'  => function ( $stored ) {
+				return 'yes' === $stored;
+			},
+		),
+	)
+);
+$page( 'fx-pair-b', 'b', array( array( 'id' => 'other', 'type' => 'text' ) ) );
+
+fx_reset();
+$history = 'fx_basic_settings_wp_sockets_history';
+$ns      = 'fx-basic-settings/';
+$up      = wp_get_ability( $ns . 'update-settings' );
+$undo    = wp_get_ability( $ns . 'undo-settings-change' );
+$reset   = wp_get_ability( $ns . 'reset-settings' );
+
+$e = $undo->execute( array() );
+check( 'nothing to undo', fx_code( $e, 'wp_sockets_nothing_to_undo' ) && 409 === $e->get_error_data()['status'] );
+$up->execute( array( 'values' => array( 'title' => 'One' ) ) );
+$up->execute( array( 'values' => array( 'title' => 'Two', 'count' => 5 ) ) );
+$r = $undo->execute( array() );
+check( 'undo restores the latest change', ! is_wp_error( $r ) && array( 'title', 'count' ) === $r['restored'] && array() === $r['not_restored'] && 'One' === $r['values']['title'] && 3 === $r['values']['count'] );
+check( 'undo removes its entry and adds none', 1 === count( get_option( $history ) ) );
+$r = $undo->execute( array() );
+check( 'second undo steps back again', ! is_wp_error( $r ) && 'Hello' === $r['values']['title'] && array() === get_option( $history ) );
+
+$up->execute( array( 'values' => array( 'title' => 'Mine', 'count' => 4 ) ) );
+$o          = get_option( 'fx_basic_settings' );
+$o['title'] = 'Changed on screen';
+fx_seed( 'fx_basic_settings', $o );
+$e = $undo->execute( array() );
+check( 'undo refuses after an outside change', fx_code( $e, 'wp_sockets_undo_conflict' ) && 409 === $e->get_error_data()['status'] && array( 'title' ) === $e->get_error_data()['fields'] );
+check( 'refused undo keeps history and values', 1 === count( get_option( $history ) ) && $o === get_option( 'fx_basic_settings' ) );
+
+fx_reset();
+$up->execute( array( 'values' => array( 'title' => 'With key', 'api_key' => 'K2' ) ) );
+$r = $undo->execute( array() );
+check( 'secret reported as not restored', ! is_wp_error( $r ) && array( 'title' ) === $r['restored'] && array( 'api_key' ) === $r['not_restored'] && 'K2' === get_option( 'fx_basic_settings' )['api_key'] && ! array_key_exists( 'api_key', $r['values'] ) );
+update_option( $history, 'garbage' );
+check( 'corrupted history means nothing to undo', fx_code( $undo->execute( array() ), 'wp_sockets_nothing_to_undo' ) );
+
+// A before value that is no longer allowed, as after a select choice is removed.
+fx_reset();
+$up->execute( array( 'values' => array( 'title' => 'Kept', 'mode' => 'b' ) ) );
+$h                                 = get_option( $history );
+$h[0]['changes']['mode']['before'] = 'gone';
+update_option( $history, $h );
+$o = get_option( 'fx_basic_settings' );
+$e = $undo->execute( array() );
+check( 'an invalid before value fails the whole undo', fx_code( $e, 'wp_sockets_invalid_value' ) && 'mode' === $e->get_error_data()['field'] && $o === get_option( 'fx_basic_settings' ) && $h === get_option( $history ) );
+
+// A field excluded since it was changed.
+fx_reset();
+fx_seed( 'fx_basic_settings', array( 'license_key' => 'LK' ) );
+$up->execute( array( 'values' => array( 'title' => 'T' ) ) );
+$h                                 = get_option( $history );
+$h[0]['changes']['license_key'] = array(
+	'before' => 'old',
+	'after'  => 'other',
+);
+update_option( $history, $h );
+$r = $undo->execute( array() );
+check( 'undo never touches an excluded field', ! is_wp_error( $r ) && array( 'title' ) === $r['restored'] && array( 'license_key' ) === $r['not_restored'] && 'LK' === get_option( 'fx_basic_settings' )['license_key'] );
+
+fx_reset();
+fx_seed( 'fx_basic_settings', array( 'title' => 'X', 'count' => 9, 'license_key' => 'LK', 'wipe' => true, 'legacy_key' => 'keep' ) );
+$r = $reset->execute( array( 'fields' => array( 'title' ) ) );
+check( 'reset of one field', ! is_wp_error( $r ) && 'Hello' === $r['values']['title'] && 9 === $r['values']['count'] && array( 'title' => 'X' ) === $r['previous'] && array( 'title' ) === $r['changed'] );
+check( 'reset is recorded as reset', 'reset' === get_option( $history )[0]['ability'] );
+$r = $reset->execute( array() );
+$o = get_option( 'fx_basic_settings' );
+check( 'full reset returns visible fields to defaults', ! is_wp_error( $r ) && 3 === $r['values']['count'] && array( 'count' ) === $r['changed'] );
+check( 'full reset leaves excluded and legacy data alone', 'LK' === $o['license_key'] && true === $o['wipe'] && 'keep' === $o['legacy_key'] );
+$r = $reset->execute( array() );
+check( 'reset with everything at its default records nothing', ! is_wp_error( $r ) && array() === $r['changed'] && 2 === count( get_option( $history ) ) );
+$e = $reset->execute( array( 'fields' => array( 'title', 'license_key' ) ) );
+check( 'reset of an excluded field refused', fx_code( $e, 'wp_sockets_field_excluded' ) );
+check( 'reset of a field in an excluded group refused', fx_code( $reset->execute( array( 'fields' => array( 'wipe' ) ) ), 'wp_sockets_field_excluded' ) );
+check( 'reset of an unknown field refused', fx_code( $reset->execute( array( 'fields' => array( 'nope' ) ) ), 'wp_sockets_field_unknown' ) );
+check( 'reset of a schema-less field refused', fx_code( $reset->execute( array( 'fields' => array( 'blob' ) ) ), 'wp_sockets_field_unknown' ) );
+$r = $undo->execute( array() );
+check( 'reset can be undone', ! is_wp_error( $r ) && 9 === $r['values']['count'] );
+
+fx_reset();
+$up->execute( array( 'values' => array( 'api_key' => 'S3' ) ) );
+$r = $reset->execute( array() );
+check( 'full reset clears a secret without showing it', ! is_wp_error( $r ) && '' === get_option( 'fx_basic_settings' )['api_key'] && in_array( 'api_key', $r['changed'], true ) && ! array_key_exists( 'api_key', $r['values'] ) && ! array_key_exists( 'api_key', $r['previous'] ) );
+$r = $undo->execute( array() );
+check( 'a reset secret is not restored', ! is_wp_error( $r ) && in_array( 'api_key', $r['not_restored'], true ) && '' === get_option( 'fx_basic_settings' )['api_key'] );
+
+// A repeater with a secret child is write-only as a whole.
+$bare = 'fx-bare/';
+$rows = array( array( 'token' => 'TOPSECRET' ) );
+wp_get_ability( $bare . 'update-settings' )->execute( array( 'values' => array( 'pick' => 'b', 'amount' => 2, 'vault' => $rows ) ) );
+$r = wp_get_ability( $bare . 'undo-settings-change' )->execute( array() );
+check( 'undo leaves a secret repeater as it is', ! is_wp_error( $r ) && array( 'pick', 'amount' ) === $r['restored'] && array( 'vault' ) === $r['not_restored'] && $rows === get_option( 'fx_bare' )['vault'] && ! array_key_exists( 'vault', $r['values'] ) );
+check( 'undo restores an empty select and number', ! is_wp_error( $r ) && '' === $r['values']['pick'] && null === $r['values']['amount'] );
+wp_get_ability( $bare . 'update-settings' )->execute( array( 'values' => array( 'pick' => 'b', 'amount' => 2 ) ) );
+$r = wp_get_ability( $bare . 'reset-settings' )->execute( array() );
+check( 'reset works without declared defaults', ! is_wp_error( $r ) && '' === $r['values']['pick'] && null === $r['values']['amount'] && array() === get_option( 'fx_bare' )['vault'] );
+
+// Two pages sharing one option.
+wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'flag' => true ) ) );
+wp_get_ability( 'fx-pair/b-update-settings' )->execute( array( 'values' => array( 'other' => 'two' ) ) );
+$theirs = get_option( 'fx_pair_wp_sockets_history' )[1];
+$r      = wp_get_ability( 'fx-pair/a-undo-settings-change' )->execute( array() );
+check( "undo reverts only its page's change", ! is_wp_error( $r ) && array( 'flag' ) === $r['restored'] && array( 'flag' => 'no', 'other' => 'two' ) === get_option( 'fx_pair' ) );
+check( "undo leaves the other page's entry alone", array( $theirs ) === get_option( 'fx_pair_wp_sockets_history' ) );
+check( 'a page with no entry of its own has nothing to undo', fx_code( wp_get_ability( 'fx-pair/a-undo-settings-change' )->execute( array() ), 'wp_sockets_nothing_to_undo' ) );
+delete_option( 'fx_pair' );
+delete_option( 'fx_pair_wp_sockets_history' );
+
+foreach ( array( $undo, $reset ) as $a ) {
+	$ann = $a->get_meta_item( 'annotations' );
+	check( $a->get_name() . ' is destructive, not idempotent', true === $ann['destructive'] && false === $ann['idempotent'] );
+}
+finish();
