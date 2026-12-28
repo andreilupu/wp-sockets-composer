@@ -5,7 +5,7 @@ A modern, React-powered framework for building WordPress Admin Pages. This libra
 ## Installation
 
 ```bash
-composer require andreilupu/wp-sockets-core
+composer require andreilupu/wp-sockets
 ```
 
 ## Examples
@@ -26,7 +26,7 @@ add_action( 'init', function() {
     wp_sockets_init();
     
     // OR with custom assets URL (useful for symlinked local development)
-    // wp_sockets_init( plugin_dir_url( __FILE__ ) . 'vendor/andreilupu/wp-sockets-core/assets' );
+    // wp_sockets_init( plugin_dir_url( __FILE__ ) . 'vendor/andreilupu/wp-sockets/assets' );
 } );
 ```
 
@@ -76,7 +76,93 @@ You can register custom socket types using JavaScript hooks. See [EXTENSIBILITY.
 
 By default, settings are saved to the WordPress Options API. You can override this to save to User Meta or custom tables.
 
+## Abilities
+
+A page can expose its settings as [WordPress Abilities](https://developer.wordpress.org/apis/abilities-api/), so that AI assistants, MCP servers and REST clients can read and change them. It is off unless the page asks for it.
+
+```php
+wp_sockets_register_page( 'my-plugin-settings', [
+    'page_title'             => 'My Plugin',
+    'menu_title'             => 'My Plugin',
+    'abilities'              => [ 'namespace' => 'my-plugin' ], // or true
+    'exclude_from_abilities' => [ 'license_key', 'danger_zone' ],
+    'sockets'                => [ /* ... */ ],
+] );
+```
+
+### Config keys
+
+- `abilities`: `false` or absent registers nothing. `true` registers all five abilities with default names. An array takes:
+  - `enabled`: a boolean, or a callable returning one. Default `true`.
+  - `namespace`: the part before the slash. Default: the page's option id (`id`, else the slug), lowercased, with anything but `a-z0-9` turned into dashes.
+  - `prefix`: put before each ability's name, for several pages in one namespace.
+  - `only`: which to register, out of `describe`, `get`, `update`, `undo`, `reset`.
+- `exclude_from_abilities`: ids of top-level fields, and of groups and dataforms (everything inside is excluded). A repeater's child cannot be excluded on its own: exclude the repeater, or mark the child `secret`.
+
+Set `namespace` explicitly. Ability names are public once your plugin ships, and the default changes if the option id does.
+
+If one of a page's names is already registered, none of that page's abilities are registered. Register pages on `init`: a page registered after abilities have initialised gets none. Both cases are reported with `_doing_it_wrong()`.
+
+### The five abilities
+
+| Name | Does |
+|---|---|
+| `{namespace}/describe-settings` | Lists the fields with their types, defaults and limits |
+| `{namespace}/get-settings` | Returns current values, of all fields or of those named in `fields` |
+| `{namespace}/update-settings` | Changes the fields given in `values`; all or nothing, and repeaters are replaced whole |
+| `{namespace}/undo-settings-change` | Puts back the values from before the latest change |
+| `{namespace}/reset-settings` | Returns fields to their defaults, all or those named in `fields` |
+
+With a `prefix`, the names are `{namespace}/{prefix}-get-settings` and so on.
+
+All five require the page's `capability` **and** `manage_options`, which the page's Save button needs too.
+
+`update`, `undo` and `reset` are marked destructive, because they overwrite stored values. Some clients ask the user for approval before running them.
+
+### Which fields abilities see
+
+Only fields the package can give a type:
+
+- Built in: `text`, `textarea`, `number`, `checkbox`, `select`, `repeater`.
+- Inside a `dataform`, also: `toggle`, `boolean`, `radio`, `toggleGroup`, `integer`, `email`, `url`, `password`, `color`, `date`, `datetime`.
+
+Any other type needs a `schema`, or it is left out. A repeater with a child that has no type is left out as a whole.
+
+### Socket keys
+
+| Key | Use |
+|---|---|
+| `secret` | `true` makes the field write-only: it can be changed, never read. A repeater with a secret child is write-only as a whole. A `password` field is **not** secret unless you mark it. |
+| `schema` | JSON Schema of a custom type's value. See [EXTENSIBILITY.md](EXTENSIBILITY.md). |
+| `sanitize_callback` | Replaces the built-in sanitizer. Receives the value in schema form and returns the form to store; return `null` or a `WP_Error` to reject it. |
+| `prepare_callback` | Turns the stored value back into schema form, for a `sanitize_callback` that stores another shape. |
+
+A string in a custom `schema` is not stripped of HTML unless the socket sets `sanitize_callback`.
+
+If a `sanitize_callback` stores a shape that `prepare_callback` does not turn back into the schema form, a change shows as "no change" and writes no history.
+
+### Undo
+
+- Undo covers changes made through abilities, per page. Saves from the settings screen are not recorded.
+- It refuses, and changes nothing, if a value in the change has been altered since.
+- The values of secrets are never recorded, so undo cannot bring a secret back. A full reset also returns secret fields to their defaults.
+
+Two pages may share one option id: each page's abilities and undo history cover that page's fields only.
+
+### Errors
+
+Errors have stable codes: `wp_sockets_abilities_disabled`, `wp_sockets_field_excluded`, `wp_sockets_field_unknown`, `wp_sockets_invalid_value`, `wp_sockets_nothing_to_undo` and `wp_sockets_undo_conflict`. Core checks the input against the ability's schema first, so a wrong type or an out-of-range value can return `ability_invalid_input` instead.
+
+`wp_sockets_abilities_disabled` is returned over REST. A PHP caller using `execute()` sees core's `ability_invalid_permissions`.
+
+## Saving from the settings screen
+
+Every page, with or without abilities, has its saves validated field by field. A field with an invalid value keeps its stored value and the save still succeeds. Keys that are not fields of the page are not added, and ones already stored are kept.
+
+This applies only to saves through the settings REST endpoint (`/wp/v2/settings`). Your plugin's own `update_option()` calls are stored as given, except when made from a hook during such a save.
+
 ## Requirements
 
 - PHP >= 7.4
 - WordPress >= 6.0
+- For [Abilities](#abilities): WordPress >= 6.9, tested on 7.0 to 7.2. On older versions the library works as usual and registers no abilities.

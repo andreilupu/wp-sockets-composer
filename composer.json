@@ -38,7 +38,8 @@
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/settings.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-read.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-update.php",
-            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-undo-reset.php"
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-undo-reset.php",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-rest.php"
         ]
     },
     "config": {

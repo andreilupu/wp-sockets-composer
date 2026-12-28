@@ -94,3 +94,43 @@ The library exports several hooks that you can use in your custom components:
 - `useSocketSetup( appId )`: Checks if the app is ready.
 - `useOptionDataHelper( appId )`: Hook for Options API.
 - `useUserDataHelper( appId )`: Hook for User Meta API.
+
+## 4. Abilities (PHP)
+
+See [Abilities](README.md#abilities) for how to switch them on.
+
+### Declaring a `schema` for a custom socket type
+
+The PHP library knows nothing about a custom type, so abilities leave the field out until its socket declares a `schema`: a JSON Schema fragment for the value, with a `type`, as understood by `rest_validate_value_from_schema()`.
+
+```php
+[
+    'id'                => 'main_color',
+    'type'              => 'colorPicker',
+    'label'             => 'Main Color',
+    'schema'            => [
+        'type'    => 'string',
+        'pattern' => '^#[0-9a-fA-F]{6}$',
+    ],
+    'default'           => '#000000',
+    'sanitize_callback' => 'sanitize_hex_color',
+]
+```
+
+With a `schema`, saves from the settings screen are validated against it too; without one, the value is stored as received. Strings are not stripped of HTML unless you set `sanitize_callback`.
+
+### Filters
+
+Add these before abilities are first used, for example when your plugin loads.
+
+| Filter | Arguments | Default | Use |
+|---|---|---|---|
+| `wp_sockets_abilities_enabled` | `$enabled`, `$page_slug`, `$config` | The page's config | Switch a page's abilities off. It cannot switch them on for a page without `abilities`. |
+| `wp_sockets_history_limit` | `$limit`, `$option_name` | `10` | Number of changes kept for undo, per option. `0` keeps none. |
+| `wp_sockets_repeater_max_rows` | `$max`, `$field_id` | `100` | Most rows a repeater accepts. |
+
+```php
+add_filter( 'wp_sockets_abilities_enabled', function ( $enabled, $page_slug ) {
+    return 'my-plugin-settings' === $page_slug ? false : $enabled;
+}, 10, 2 );
+```
