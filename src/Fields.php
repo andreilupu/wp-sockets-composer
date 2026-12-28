@@ -250,6 +250,9 @@ class Fields {
 				$empty  = self::empty_value( $schema['type'] ?? null );
 		}
 
+		// Rows are replaced whole, so one secret anywhere in them makes the repeater write-only.
+		$secret = ! empty( $socket['secret'] ) || in_array( true, array_column( $children, 'secret' ), true );
+
 		$sanitize = $socket['sanitize_callback'] ?? null;
 		$prepare  = $socket['prepare_callback'] ?? null;
 
@@ -262,7 +265,7 @@ class Fields {
 			'group'             => $group,
 			'ancestors'         => $ancestors,
 			'default'           => array_key_exists( 'default', $socket ) ? $socket['default'] : $empty,
-			'secret'            => ! empty( $socket['secret'] ),
+			'secret'            => $secret,
 			'known'             => $known,
 			'schema'            => $schema,
 			'rules'             => $rules,

@@ -92,6 +92,35 @@ $n      = Fields::from_page( $nested );
 check( 'nested repeater is still a field', isset( $n['outer']['children']['inner']['children']['blob'] ) );
 check( 'schema-less grandchild hides the outer repeater', ! isset( Fields::visible( $nested, $n )['outer'] ) );
 
+$name     = array(
+	'id'   => 'name',
+	'type' => 'text',
+);
+$token    = array(
+	'id'     => 'token',
+	'type'   => 'text',
+	'secret' => true,
+);
+$repeater = function ( string $id, array $children ) {
+	return array(
+		'id'       => $id,
+		'type'     => 'repeater',
+		'children' => $children,
+	);
+};
+$s        = Fields::from_page(
+	array(
+		'sockets' => array(
+			$repeater( 'child', array( $name, $token ) ),
+			$repeater( 'grandchild', array( $name, $repeater( 'inner', array( $token ) ) ) ),
+			$repeater( 'open', array( $name, $repeater( 'inner', array( $name ) ) ) ),
+		),
+	)
+);
+check( 'repeater with a secret child is secret', true === $s['child']['secret'] && false === $s['child']['children']['name']['secret'] );
+check( 'repeater with a secret grandchild is secret', true === $s['grandchild']['secret'] && true === $s['grandchild']['children']['inner']['secret'] );
+check( 'repeater without a secret is not', false === $s['open']['secret'] );
+
 $string = array( 'type' => 'string' );
 $choice = array(
 	'type' => 'string',

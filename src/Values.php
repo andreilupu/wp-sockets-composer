@@ -123,6 +123,10 @@ class Values {
 				return sanitize_textarea_field( $value );
 
 			case 'string':
+				// Any cleaning would change a password.
+				if ( 'password' === $field['type'] ) {
+					return is_scalar( $value ) ? (string) $value : '';
+				}
 				if ( 'email' === $field['type'] ) {
 					return sanitize_email( $value );
 				}

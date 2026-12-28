@@ -111,6 +111,10 @@ $form = Fields::from_page(
 						'id'   => 'tint',
 						'type' => 'color',
 					),
+					array(
+						'id'   => 'pass',
+						'type' => 'password',
+					),
 				),
 			),
 		),
@@ -122,6 +126,9 @@ check( 'integer limits honoured', true === Values::validate( $form['size'], 5 ) 
 check( 'email sanitized and checked', 'a@example.com' === Values::sanitize( $form['mail'], ' a@example.com ' ) && true === Values::validate( $form['mail'], 'a@example.com' ) && is_wp_error( Values::validate( $form['mail'], 'nope' ) ) );
 check( 'url sanitized and checked', 'https://example.com/' === Values::sanitize( $form['link'], 'https://example.com/' ) && is_wp_error( Values::validate( $form['link'], 'javascript:alert(1)' ) ) );
 check( 'dataform string sanitized', '#fff' === Values::sanitize( $form['tint'], '<b>#fff</b>' ) );
+
+$raw = '  p<ss %41 "q\' <b>x</b>  ';
+check( 'password stored unaltered', Values::sanitize( $form['pass'], $raw ) === $raw && Values::cast( $form['pass'], $raw ) === $raw );
 
 $secretive = Fields::from_page(
 	array(
@@ -171,12 +178,7 @@ $in        = array(
 		),
 	),
 );
-$out       = array(
-	array(
-		'name' => 'n',
-		'keys' => array( array( 'label' => 'l' ) ),
-	),
-);
+$out       = array( array( 'name' => 'n' ) );
 check( 'secret children accepted on the way in', Values::cast( $secretive, $in ) === $in && true === Values::validate( $secretive, $in ) && Values::sanitize( $secretive, $in ) === $in );
 check( 'secret children never read back', Values::prepare( $secretive, $in ) === $out );
 check( 'secret stripped from object rows', Values::prepare( $secretive, array( (object) $in[0] ) ) === $out );
