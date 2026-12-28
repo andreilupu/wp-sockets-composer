@@ -18,7 +18,7 @@ class Values {
 
 	/**
 	 * Best-effort conversion of a value to the field's schema type.
-	 * A value with no sensible conversion is returned as given.
+	 * A value that cannot be converted faithfully is returned as given.
 	 *
 	 * @param array $field Field definition.
 	 * @param mixed $value Value.
@@ -31,18 +31,12 @@ class Values {
 
 			case 'number':
 			case 'integer':
-				if ( '' === $value || null === $value ) {
-					return null;
-				}
-				if ( ! is_numeric( $value ) ) {
-					return $value;
-				}
-				return 'integer' === $field['kind'] ? (int) $value : $value + 0;
+				return self::cast_number( $field['kind'], $value );
 
 			case 'text':
 			case 'textarea':
 			case 'string':
-				return null === $value || is_scalar( $value ) ? (string) $value : $value;
+				return is_scalar( $value ) ? (string) $value : $value;
 
 			case 'select':
 				return self::cast_choice( $field, $value );
@@ -96,6 +90,7 @@ class Values {
 
 	/**
 	 * Turn a value in schema form into the form to store.
+	 * A value that validate() rejects for its shape is returned as given, so it stays rejected.
 	 *
 	 * @param array $field Field definition.
 	 * @param mixed $value Value.
@@ -108,42 +103,22 @@ class Values {
 
 		switch ( $field['kind'] ) {
 			case 'checkbox':
-				return (bool) $value;
-
 			case 'number':
-				return is_numeric( $value ) ? $value + 0 : null;
-
 			case 'integer':
-				return is_numeric( $value ) ? (int) $value : null;
+				return self::cast( $field, $value );
 
 			case 'text':
-				return sanitize_text_field( $value );
-
 			case 'textarea':
-				return sanitize_textarea_field( $value );
-
 			case 'string':
-				// Any cleaning would change a password.
-				if ( 'password' === $field['type'] ) {
-					return is_scalar( $value ) ? (string) $value : '';
-				}
-				if ( 'email' === $field['type'] ) {
-					return sanitize_email( $value );
-				}
-				return 'url' === $field['type'] ? esc_url_raw( $value ) : sanitize_text_field( $value );
-
 			case 'select':
-				return is_string( $value ) ? sanitize_text_field( $value ) : $value;
+				return is_string( $value ) ? self::sanitize_string( $field, $value ) : $value;
 
 			case 'repeater':
 				return self::sanitize_rows( $field['children'], $value );
 
 			default:
-				if ( ! $field['known'] ) {
-					return $value;
-				}
-				$clean = rest_sanitize_value_from_schema( $value, $field['schema'], $field['id'] );
-				return is_wp_error( $clean ) ? $field['default'] : $clean;
+				// Core would turn "abc" into 0 for a number, so only a passing value is converted.
+				return self::cast_custom( $field, $value );
 		}
 	}
 
@@ -183,11 +158,72 @@ class Values {
 	 * @return mixed
 	 */
 	private static function cast_boolean( $value ) {
+		// 'on' is what an HTML checkbox submits.
 		if ( in_array( $value, array( true, 1, '1', 'on', 'true' ), true ) ) {
 			return true;
 		}
 
-		return in_array( $value, array( false, 0, '0', '', 'off', 'false', null ), true ) ? false : $value;
+		return in_array( $value, array( false, 0, '0', '', 'false' ), true ) ? false : $value;
+	}
+
+	/**
+	 * Convert a number or numeric string. An integer must have no fraction.
+	 *
+	 * @param string $kind  Field kind: number or integer.
+	 * @param mixed  $value Value.
+	 * @return mixed
+	 */
+	private static function cast_number( string $kind, $value ) {
+		// An empty input means no number.
+		if ( '' === $value ) {
+			return null;
+		}
+		if ( ! is_numeric( $value ) ) {
+			return $value;
+		}
+
+		$number = $value + 0;
+		if ( is_int( $number ) ) {
+			return $number;
+		}
+		if ( ! is_finite( $number ) ) {
+			return $value;
+		}
+		if ( 'number' === $kind ) {
+			return $number;
+		}
+
+		return floor( $number ) === $number && abs( $number ) < PHP_INT_MAX ? (int) $number : $value;
+	}
+
+	/**
+	 * Sanitize a string by what it holds.
+	 *
+	 * @param array  $field Field definition.
+	 * @param string $value Value.
+	 * @return string
+	 */
+	private static function sanitize_string( array $field, string $value ): string {
+		if ( 'textarea' === $field['kind'] ) {
+			return sanitize_textarea_field( $value );
+		}
+
+		if ( 'string' === $field['kind'] ) {
+			// Any cleaning would change a password.
+			if ( 'password' === $field['type'] ) {
+				return $value;
+			}
+			// A malformed address stays as it is: emptying it would make it pass.
+			if ( 'email' === $field['type'] ) {
+				return is_email( trim( $value ) ) ? sanitize_email( $value ) : $value;
+			}
+			if ( 'url' === $field['type'] ) {
+				$url = esc_url_raw( $value );
+				return '' === $url ? $value : $url;
+			}
+		}
+
+		return sanitize_text_field( $value );
 	}
 
 	/**
@@ -198,9 +234,6 @@ class Values {
 	 * @return mixed
 	 */
 	private static function cast_choice( array $field, $value ) {
-		if ( null === $value ) {
-			return '';
-		}
 		if ( ! is_string( $value ) && ! is_int( $value ) && ! is_float( $value ) ) {
 			return $value;
 		}
@@ -222,7 +255,7 @@ class Values {
 	 * @return mixed
 	 */
 	private static function cast_rows( array $children, $value ) {
-		if ( '' === $value || null === $value ) {
+		if ( '' === $value ) {
 			return array();
 		}
 		if ( ! is_array( $value ) ) {
@@ -344,26 +377,28 @@ class Values {
 	}
 
 	/**
-	 * Sanitize each row, dropping anything that is not a row or a child.
+	 * Sanitize the children of each row. Anything else is left for validate() to reject.
 	 *
 	 * @param array $children Child definitions.
 	 * @param mixed $rows     Rows.
-	 * @return array
+	 * @return mixed
 	 */
-	private static function sanitize_rows( array $children, $rows ): array {
-		$clean = array();
-		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+	private static function sanitize_rows( array $children, $rows ) {
+		if ( ! is_array( $rows ) ) {
+			return $rows;
+		}
+
+		foreach ( $rows as $index => $row ) {
 			if ( ! is_array( $row ) ) {
 				continue;
 			}
-			$item = array();
-			foreach ( array_intersect_key( $row, $children ) as $id => $value ) {
-				$item[ $id ] = self::sanitize( $children[ $id ], $value );
+			foreach ( array_intersect_key( $children, $row ) as $id => $child ) {
+				$row[ $id ] = self::sanitize( $child, $row[ $id ] );
 			}
-			$clean[] = $item;
+			$rows[ $index ] = $row;
 		}
 
-		return $clean;
+		return $rows;
 	}
 
 	/**

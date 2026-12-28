@@ -190,4 +190,80 @@ $whole['prepare_callback'] = function ( $stored ) {
 	return $stored;
 };
 check( 'secrets stripped after a prepare_callback', Values::prepare( $whole, $in ) === $out );
+// Values that cannot be converted faithfully stay invalid through cast and sanitize.
+$rejected = function ( array $field, $bad ) {
+	return is_wp_error( Values::validate( $field, Values::sanitize( $field, Values::cast( $field, $bad ) ) ) );
+};
+check( 'non-numeric number rejected', 'abc' === Values::cast( $bare['amount'], 'abc' ) && 'abc' === Values::sanitize( $bare['amount'], 'abc' ) && $rejected( $bare['amount'], 'abc' ) );
+check( 'unrecognised boolean rejected', 'maybe' === Values::cast( $f['enabled'], 'maybe' ) && 'maybe' === Values::sanitize( $f['enabled'], 'maybe' ) && $rejected( $f['enabled'], 'maybe' ) );
+check( 'array for text rejected', array( 'x' ) === Values::cast( $f['title'], array( 'x' ) ) && array( 'x' ) === Values::sanitize( $f['title'], array( 'x' ) ) && $rejected( $f['title'], array( 'x' ) ) && $rejected( $f['notes'], array( 'x' ) ) );
+check( 'fraction for integer rejected', '2.5' === Values::cast( $form['size'], '2.5' ) && $rejected( $form['size'], 2.5 ) && 3 === Values::cast( $form['size'], '3.0' ) );
+check( 'only the listed booleans are cast', 'off' === Values::cast( $f['enabled'], 'off' ) && null === Values::cast( $f['enabled'], null ) && false === Values::cast( $f['enabled'], 'false' ) && true === Values::cast( $f['enabled'], 1 ) );
+check( 'null is not an empty string or list', null === Values::cast( $f['title'], null ) && null === Values::cast( $f['mode'], null ) && null === Values::cast( $f['rows'], null ) );
+$strings = true;
+foreach ( array( 'mail', 'link', 'tint', 'pass' ) as $id ) {
+	$strings = $strings && array( 'x' ) === Values::sanitize( $form[ $id ], array( 'x' ) ) && $rejected( $form[ $id ], array( 'x' ) );
+}
+check( 'array for any string type survives sanitize', $strings );
+$object = new stdClass();
+check( 'object for a string type survives sanitize', Values::sanitize( $form['mail'], $object ) === $object && Values::sanitize( $form['link'], $object ) === $object );
+check( 'malformed address not emptied', $rejected( $form['mail'], 'nope' ) && $rejected( $form['link'], 'javascript:alert(1)' ) );
+$mails = Fields::from_page(
+	array(
+		'sockets' => array(
+			array(
+				'id'       => 'form',
+				'type'     => 'dataform',
+				'children' => array(
+					array(
+						'id'       => 'list',
+						'type'     => 'repeater',
+						'children' => array(
+							array(
+								'id'   => 'mail',
+								'type' => 'email',
+							),
+						),
+					),
+				),
+			),
+		),
+	)
+);
+$nested = array( array( 'mail' => array( 'x' ) ) );
+check( 'array inside a row survives sanitize', Values::sanitize( $mails['list'], $nested ) === $nested );
+check( 'invalid rows survive sanitize', $rejected( $f['rows'], 'x' ) && $rejected( $f['rows'], array( 'x' ) ) && $rejected( $f['rows'], array( array( 'evil' => 1 ) ) ) );
+$custom = Fields::from_page(
+	array(
+		'sockets' => array(
+			array(
+				'id'     => 'either',
+				'type'   => 'fx_custom',
+				'schema' => array(
+					'anyOf' => array(
+						array( 'type' => 'integer' ),
+						array( 'type' => 'boolean' ),
+					),
+				),
+			),
+			array(
+				'id'     => 'unique',
+				'type'   => 'fx_custom',
+				'schema' => array(
+					'type'        => 'array',
+					'uniqueItems' => true,
+					'items'       => array( 'type' => 'string' ),
+				),
+			),
+			array(
+				'id'     => 'ratio',
+				'type'   => 'fx_custom',
+				'schema' => array( 'type' => 'number' ),
+			),
+		),
+	)
+);
+check( 'custom anyOf mismatch not replaced', 'abc' === Values::sanitize( $custom['either'], 'abc' ) && $rejected( $custom['either'], 'abc' ) );
+check( 'custom duplicate items not replaced', array( 'a', 'a' ) === Values::sanitize( $custom['unique'], array( 'a', 'a' ) ) && $rejected( $custom['unique'], array( 'a', 'a' ) ) );
+check( 'custom number not zeroed', 'abc' === Values::sanitize( $custom['ratio'], 'abc' ) && $rejected( $custom['ratio'], 'abc' ) );
 finish();
