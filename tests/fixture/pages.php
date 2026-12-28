@@ -233,6 +233,25 @@ add_action(
 						'label'    => 'Rows',
 						'children' => $bare,
 					),
+					array(
+						'id'       => 'nest',
+						'type'     => 'repeater',
+						'label'    => 'Nest',
+						'children' => array(
+							array(
+								'id'       => 'inner',
+								'type'     => 'repeater',
+								'label'    => 'Inner',
+								'children' => array( $text( 'leaf' ) ),
+							),
+						),
+					),
+					array(
+						'id'       => 'vault',
+						'type'     => 'repeater',
+						'label'    => 'Vault',
+						'children' => array( array_merge( $text( 'token' ), array( 'secret' => true ) ) ),
+					),
 				)
 			),
 			array(

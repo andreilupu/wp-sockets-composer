@@ -210,11 +210,29 @@ class Abilities {
 	 * @return array
 	 */
 	public static function describe( string $slug ): array {
-		$config   = Core::instance()->get_pages()[ $slug ] ?? array();
-		$fields   = Fields::visible( $config, Fields::from_page( $config ) );
+		$config = Core::instance()->get_pages()[ $slug ] ?? array();
+		$fields = Fields::visible( $config, Fields::from_page( $config ) );
+		$stored = get_option( Fields::option_name( $slug, $config ) );
+		$stored = is_array( $stored ) ? $stored : array();
+
+		return array(
+			'page'   => array(
+				'slug'  => $slug,
+				'title' => (string) ( $config['page_title'] ?? '' ),
+			),
+			'fields' => self::describe_fields( $fields, $stored ),
+		);
+	}
+
+	/**
+	 * Describe entries of a page's fields, or of a repeater's children.
+	 *
+	 * @param array $fields Definitions.
+	 * @param array $stored Stored values, read only to tell whether a secret is set.
+	 * @return array
+	 */
+	private static function describe_fields( array $fields, array $stored ): array {
 		$defaults = Values::defaults( $fields );
-		$stored   = get_option( Fields::option_name( $slug, $config ) );
-		$stored   = is_array( $stored ) ? $stored : array();
 		$list     = array();
 
 		foreach ( $fields as $id => $field ) {
@@ -239,16 +257,18 @@ class Abilities {
 				$item['schema'] = $field['schema'];
 			}
 
+			if ( 'repeater' === $field['kind'] ) {
+				$item['max_rows'] = $field['schema']['maxItems'];
+				// A secret repeater is write-only as a whole. Any other has no secret child.
+				if ( ! $field['secret'] ) {
+					$item['children'] = self::describe_fields( $field['children'], array() );
+				}
+			}
+
 			$list[] = $item;
 		}
 
-		return array(
-			'page'   => array(
-				'slug'  => $slug,
-				'title' => (string) ( $config['page_title'] ?? '' ),
-			),
-			'fields' => $list,
-		);
+		return $list;
 	}
 
 	/**
@@ -468,7 +488,14 @@ class Abilities {
 				'input_schema'     => array_merge(
 					self::object_schema(
 						array(
-							'values' => array_merge( self::object_schema( $writable ), array( 'minProperties' => 1 ) ),
+							// Other ids are let through so the callback can say why it refuses them.
+							'values' => array_merge(
+								self::object_schema( $writable ),
+								array(
+									'additionalProperties' => true,
+									'minProperties'        => 1,
+								)
+							),
 						)
 					),
 					array( 'required' => array( 'values' ) )

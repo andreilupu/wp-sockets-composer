@@ -41,6 +41,11 @@ $by  = array_column( $d['fields'], null, 'id' );
 check( 'describe lists visible fields only', in_array( 'title', $ids, true ) && ! in_array( 'license_key', $ids, true ) && ! in_array( 'wipe', $ids, true ) );
 check( 'describe gives limits and choices', 10 === $by['count']['max'] && array( 'a', 'b', 'c' ) === $by['mode']['choices'] );
 check( 'describe marks the secret', false === $by['api_key']['readable'] && true === $by['api_key']['has_value'] && ! isset( $by['api_key']['default'] ) );
+$kids = array_column( $by['rows']['children'] ?? array(), null, 'id' );
+check( 'describe gives the row shape of a repeater', array( 'name', 'qty' ) === array_keys( $kids ) && 'text' === $kids['name']['type'] && 'number' === $kids['qty']['type'] && '' === $kids['name']['default'] && array_key_exists( 'default', $kids['qty'] ) );
+check( 'describe gives the row limit', 100 === ( $by['rows']['max_rows'] ?? null ) );
+$in = wp_get_ability( 'fx-basic-settings/update-settings' )->get_input_schema()['properties']['values'];
+check( 'update lets unknown and excluded ids reach the callback', true === $in['additionalProperties'] && 'string' === $in['properties']['title']['type'] && ! isset( $in['properties']['license_key'] ) );
 fx_seed( 'fx_basic_settings', 'corrupted' );
 check( 'non-array option reads as defaults', 'Hello' === $get->execute( array() )['values']['title'] );
 
@@ -52,6 +57,13 @@ $rows = array_fill( 0, 101, array( 'pick' => 'gone', 'amount' => '' ) );
 fx_seed( 'fx_bare', array( 'pick' => 'gone', 'amount' => 'many', 'rows' => $rows ) );
 $r = $bare->execute( array() );
 check( 'unreadable and oversized stored values still pass the output schema', ! is_wp_error( $r ) && 101 === count( $r['values']['rows'] ) && '' === $r['values']['rows'][0]['pick'] );
+
+$d    = wp_get_ability( 'fx-bare/describe-settings' )->execute( array() );
+$by   = array_column( $d['fields'], null, 'id' );
+$deep = $by['nest']['children'][0] ?? array();
+check( 'describe recurses into nested repeaters', 'inner' === ( $deep['id'] ?? '' ) && 100 === ( $deep['max_rows'] ?? null ) && 'leaf' === ( $deep['children'][0]['id'] ?? '' ) );
+check( 'a child keeps its choices and limits', array( 'a', 'b' ) === ( $by['rows']['children'][0]['choices'] ?? null ) && 1 === ( $by['rows']['children'][1]['min'] ?? null ) );
+check( 'a secret repeater describes no children', false === ( $by['vault']['readable'] ?? null ) && ! isset( $by['vault']['children'] ) );
 
 add_filter( 'wp_sockets_abilities_enabled', '__return_false' );
 $off = Abilities::can( 'fx-basic' );
