@@ -186,7 +186,7 @@ class Values {
 	}
 
 	/**
-	 * Convert a number or numeric string. An integer must have no fraction.
+	 * Convert a number or numeric string. A whole number becomes an int; an integer must have no fraction.
 	 *
 	 * @param string $kind  Field kind: number or integer.
 	 * @param mixed  $value Value.
@@ -208,11 +208,13 @@ class Values {
 		if ( ! is_finite( $number ) ) {
 			return $value;
 		}
-		if ( 'number' === $kind ) {
-			return $number;
+		// The Abilities API hands numbers over as floats: a whole one is kept as an int,
+		// so that 7 and 7.0 do not read as two different values.
+		if ( floor( $number ) === $number && abs( $number ) < PHP_INT_MAX ) {
+			return (int) $number;
 		}
 
-		return floor( $number ) === $number && abs( $number ) < PHP_INT_MAX ? (int) $number : $value;
+		return 'number' === $kind ? $number : $value;
 	}
 
 	/**

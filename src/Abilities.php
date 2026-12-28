@@ -292,36 +292,176 @@ class Abilities {
 			$config  = Core::instance()->get_pages()[ $slug ] ?? array();
 			$fields  = Fields::from_page( $config );
 			$visible = Fields::visible( $config, $fields );
-			$listed  = (array) ( $config['exclude_from_abilities'] ?? array() );
 
 			foreach ( $missing as $id ) {
 				// A secret is visible but never returned.
-				if ( isset( $visible[ $id ] ) ) {
-					continue;
+				if ( ! isset( $visible[ $id ] ) ) {
+					return self::refusal( $config, $fields, (string) $id );
 				}
-				if ( isset( $fields[ $id ] ) || in_array( (string) $id, $listed, true ) ) {
-					return new \WP_Error(
-						'wp_sockets_field_excluded',
-						sprintf( 'The field "%s" is not available to abilities.', $id ),
-						array(
-							'status' => 403,
-							'field'  => (string) $id,
-						)
-					);
-				}
-
-				return new \WP_Error(
-					'wp_sockets_field_unknown',
-					sprintf( 'There is no field "%s" on this page.', $id ),
-					array(
-						'status' => 400,
-						'field'  => (string) $id,
-					)
-				);
 			}
 		}
 
 		return array( 'values' => array_intersect_key( $values, $requested ) );
+	}
+
+	/**
+	 * The update ability: change the named fields.
+	 *
+	 * @param string $slug  Page slug.
+	 * @param array  $input Ability input: `values`, field id to new value.
+	 * @return array|\WP_Error
+	 */
+	public static function update( string $slug, array $input ) {
+		return self::apply( $slug, (array) ( $input['values'] ?? array() ), 'update' );
+	}
+
+	/**
+	 * Write new values and record the change. All or nothing.
+	 * The caller checks permission; which fields may be written is checked here.
+	 *
+	 * @param string $slug       Page slug.
+	 * @param array  $new_values Field id to value in schema form.
+	 * @param string $ability    What is recorded in history: update or reset.
+	 * @return array|\WP_Error Keys: values (every readable field), previous (changed readable fields), changed (ids).
+	 */
+	public static function apply( string $slug, array $new_values, string $ability ) {
+		$config  = Core::instance()->get_pages()[ $slug ] ?? array();
+		$fields  = Fields::from_page( $config );
+		$visible = Fields::visible( $config, $fields );
+		$option  = Fields::option_name( $slug, $config );
+
+		$storable = array();
+		foreach ( $new_values as $id => $value ) {
+			if ( ! isset( $visible[ $id ] ) ) {
+				return self::refusal( $config, $fields, (string) $id );
+			}
+
+			$value = self::to_stored( $visible[ $id ], $value );
+			if ( is_wp_error( $value ) ) {
+				return $value;
+			}
+			$storable[ $id ] = $value;
+		}
+
+		$stored = get_option( $option );
+		$stored = is_array( $stored ) ? $stored : array();
+		$before = self::read_values( $slug );
+
+		// Only the named keys are replaced: everything else stored stays as it is.
+		update_option( $option, array_replace( $stored, $storable ) );
+
+		$written = get_option( $option );
+		$written = is_array( $written ) ? $written : array();
+		$values  = self::read_values( $slug );
+
+		$previous = array();
+		$changes  = array();
+		$secrets  = array();
+		$changed  = array();
+		foreach ( array_keys( $storable ) as $id ) {
+			if ( $visible[ $id ]['secret'] ) {
+				// Never read back, so compare what is stored.
+				if ( ( $stored[ $id ] ?? null ) === ( $written[ $id ] ?? null ) ) {
+					continue;
+				}
+				$secrets[] = (string) $id;
+			} else {
+				if ( $before[ $id ] === $values[ $id ] ) {
+					continue;
+				}
+				$previous[ $id ] = $before[ $id ];
+				$changes[ $id ]  = array(
+					'before' => $before[ $id ],
+					'after'  => $values[ $id ],
+				);
+			}
+			$changed[] = (string) $id;
+		}
+
+		if ( $changed ) {
+			History::push(
+				$option,
+				array(
+					'time'    => time(),
+					'user'    => get_current_user_id(),
+					'ability' => $ability,
+					'changes' => $changes,
+					'secrets' => $secrets,
+				)
+			);
+		}
+
+		return array(
+			'values'   => $values,
+			'previous' => $previous,
+			'changed'  => $changed,
+		);
+	}
+
+	/**
+	 * Check one value and turn it into the form to store, the way a normal save does.
+	 *
+	 * @param array $field Field definition.
+	 * @param mixed $value Value in schema form.
+	 * @return mixed|\WP_Error
+	 */
+	private static function to_stored( array $field, $value ) {
+		$value = Values::cast( $field, $value );
+		$valid = Values::validate( $field, $value );
+		if ( is_wp_error( $valid ) ) {
+			return $valid;
+		}
+
+		$next = Settings::storable( $field, $value );
+		if ( ! is_wp_error( $next ) || isset( $next->get_error_data()['reason'] ) ) {
+			return $next;
+		}
+
+		// A custom sanitizer rejected it, with its own error or none.
+		$reason = $next->get_error_message();
+		$reason = '' === $reason ? 'The value was rejected.' : $reason;
+
+		return new \WP_Error(
+			'wp_sockets_invalid_value',
+			sprintf( 'Invalid value for "%s": %s', $field['id'], $reason ),
+			array(
+				'status' => 400,
+				'field'  => $field['id'],
+				'reason' => $reason,
+			)
+		);
+	}
+
+	/**
+	 * Why abilities may not touch a field.
+	 *
+	 * @param array  $config Page config.
+	 * @param array  $fields Definitions from Fields::from_page().
+	 * @param string $id     Id that is not among the visible fields.
+	 * @return \WP_Error
+	 */
+	private static function refusal( array $config, array $fields, string $id ): \WP_Error {
+		$listed = (array) ( $config['exclude_from_abilities'] ?? array() );
+
+		if ( in_array( $id, $listed, true ) || array_intersect( $fields[ $id ]['ancestors'] ?? array(), $listed ) ) {
+			return new \WP_Error(
+				'wp_sockets_field_excluded',
+				sprintf( 'The field "%s" is not available to abilities.', $id ),
+				array(
+					'status' => 403,
+					'field'  => $id,
+				)
+			);
+		}
+
+		return new \WP_Error(
+			'wp_sockets_field_unknown',
+			sprintf( 'There is no field "%s" on this page.', $id ),
+			array(
+				'status' => 400,
+				'field'  => $id,
+			)
+		);
 	}
 
 	/**
@@ -450,7 +590,7 @@ class Abilities {
 			)
 		);
 
-		// Replaced by the real callbacks when writing is implemented.
+		// Replaced by the real callbacks when undo and reset are implemented.
 		$stub = function () {
 			return new \WP_Error( 'wp_sockets_not_implemented', 'This ability is not implemented yet.', array( 'status' => 501 ) );
 		};
@@ -501,7 +641,9 @@ class Abilities {
 					array( 'required' => array( 'values' ) )
 				),
 				'output_schema'    => $changes,
-				'execute_callback' => $stub,
+				'execute_callback' => function ( $input ) use ( $slug ) {
+					return self::update( $slug, (array) $input );
+				},
 			),
 			'undo'     => array(
 				'label'            => sprintf( 'Undo a %s settings change', $title ),

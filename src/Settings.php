@@ -169,13 +169,14 @@ class Settings {
 
 	/**
 	 * Sanitize a valid value into the form to store, checking the result.
+	 * Ability writes use it too.
 	 * Repeater rows are walked here so that each leaf is judged on its own.
 	 *
 	 * @param array $field Field definition.
 	 * @param mixed $value Value that passed validation.
 	 * @return mixed An error if the value, or anything in its rows, cannot be stored.
 	 */
-	private static function storable( array $field, $value ) {
+	public static function storable( array $field, $value ) {
 		$custom = null !== $field['sanitize_callback'];
 
 		if ( 'repeater' === $field['kind'] && ! $custom && is_array( $value ) ) {
