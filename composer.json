@@ -30,7 +30,10 @@
     "scripts": {
         "lint": "phpcs",
         "lint:fix": "phpcbf",
-        "test": "phpcs"
+        "test": [
+            "phpcs",
+            "npx wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/baseline.php"
+        ]
     },
     "config": {
         "allow-plugins": {

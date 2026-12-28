@@ -184,7 +184,7 @@ class Core {
 		// 1. Filter: wp_sockets_assets_url_{$page_slug}
 		// 2. Custom URL set via set_assets_url()
 		// 3. Default: plugins_url() relative to this file
-		// 3. Default: Detect URL based on file path relative to content directory
+		// 3. Default: Detect URL based on file path relative to content directory.
 		if ( $this->assets_url ) {
 			$default_assets_url = $this->assets_url;
 		} else {
@@ -193,11 +193,11 @@ class Core {
 			$file_path   = wp_normalize_path( $assets_dir );
 
 			if ( strpos( $file_path, $content_dir ) !== false ) {
-				// We are inside wp-content, so we can construct the URL reliably
+				// We are inside wp-content, so we can construct the URL reliably.
 				$content_url        = untrailingslashit( content_url() );
 				$default_assets_url = str_replace( $content_dir, $content_url, $file_path );
 			} else {
-				// Fallback for weird symlink setups or outside wp-content
+				// Fallback for weird symlink setups or outside wp-content.
 				$default_assets_url = plugins_url( '../assets', __FILE__ );
 			}
 		}
@@ -234,7 +234,7 @@ class Core {
 			'autosave'       => $current_page_config['autosave'] ?? false,
 		);
 
-		// Use the correct option name (ID if set, otherwise slug)
+		// Use the correct option name (ID if set, otherwise slug).
 		$option_name = $current_page_config['id'] ?? $current_page_slug;
 
 		// Use wp.domReady to ensure the DOM is fully loaded before mounting React.
