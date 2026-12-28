@@ -360,9 +360,32 @@ class Abilities {
 		}
 
 		if ( $before ) {
-			$result = self::apply( $slug, $before, 'undo', false );
+			$result = self::write( $slug, $before );
 			if ( is_wp_error( $result ) ) {
 				return $result;
+			}
+
+			$failed = array();
+			foreach ( $before as $id => $value ) {
+				// A sanitizer may store the old value in another form, so what was sent counts too.
+				if ( $result['values'][ $id ] !== $value && ( $result['written'][ $id ] ?? null ) !== $result['storable'][ $id ] ) {
+					$failed[] = (string) $id;
+				}
+			}
+
+			if ( $failed ) {
+				if ( $result['written'] !== $result['stored'] ) {
+					update_option( $option, $result['stored'] );
+				}
+
+				return new \WP_Error(
+					'wp_sockets_undo_failed',
+					sprintf( 'Nothing was undone, because these fields could not be written: %s.', implode( ', ', $failed ) ),
+					array(
+						'status' => 500,
+						'fields' => $failed,
+					)
+				);
 			}
 		}
 
@@ -376,7 +399,8 @@ class Abilities {
 	}
 
 	/**
-	 * The reset ability: put fields back to their defaults.
+	 * The reset ability: put fields back to their defaults. Without `fields`, secrets are
+	 * left alone: they cannot be put back.
 	 *
 	 * @param string $slug  Page slug.
 	 * @param array  $input Ability input: optionally `fields`, a list of ids.
@@ -390,16 +414,18 @@ class Abilities {
 		$stored  = is_array( $stored ) ? $stored : array();
 
 		$defaults = Values::defaults( $visible );
+		$current  = self::read_values( $slug );
 		$target   = array();
-		foreach ( (array) ( $input['fields'] ?? array_keys( $defaults ) ) as $id ) {
+		foreach ( (array) ( $input['fields'] ?? array_keys( $current ) ) as $id ) {
 			if ( ! isset( $visible[ $id ] ) ) {
 				return self::refusal( $config, $fields, (string) $id );
 			}
-			// A secret never stored is already at its default: writing it would count as a change.
-			if ( $visible[ $id ]['secret'] && ! array_key_exists( $id, $stored ) ) {
-				continue;
+			// What already reads as the default is not written: the raw value may differ, and no history
+			// would tell. A secret is never read, so one that is stored at all is written.
+			$is_default = $visible[ $id ]['secret'] ? ! array_key_exists( $id, $stored ) : $current[ $id ] === $defaults[ $id ];
+			if ( ! $is_default ) {
+				$target[ $id ] = $defaults[ $id ];
 			}
-			$target[ $id ] = $defaults[ $id ];
 		}
 
 		return self::apply( $slug, $target, 'reset' );
@@ -407,15 +433,74 @@ class Abilities {
 
 	/**
 	 * Write new values and record the change. All or nothing.
-	 * The caller checks permission; which fields may be written is checked here.
 	 *
 	 * @param string $slug       Page slug.
 	 * @param array  $new_values Field id to value in schema form.
 	 * @param string $ability    What is recorded in history: update or reset.
-	 * @param bool   $record     Whether to record the change. Undo does not.
 	 * @return array|\WP_Error Keys: values (every readable field), previous (changed readable fields), changed (ids).
 	 */
-	public static function apply( string $slug, array $new_values, string $ability, bool $record = true ) {
+	public static function apply( string $slug, array $new_values, string $ability ) {
+		$result = self::write( $slug, $new_values );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		$previous = array();
+		$changes  = array();
+		$secrets  = array();
+		$changed  = array();
+		foreach ( array_keys( $result['storable'] ) as $id ) {
+			// Only a readable field has a value here.
+			if ( ! array_key_exists( $id, $result['values'] ) ) {
+				// Never read back, so compare what is stored.
+				if ( ( $result['stored'][ $id ] ?? null ) === ( $result['written'][ $id ] ?? null ) ) {
+					continue;
+				}
+				$secrets[] = (string) $id;
+			} else {
+				if ( $result['before'][ $id ] === $result['values'][ $id ] ) {
+					continue;
+				}
+				$previous[ $id ] = $result['before'][ $id ];
+				$changes[ $id ]  = array(
+					'before' => $result['before'][ $id ],
+					'after'  => $result['values'][ $id ],
+				);
+			}
+			$changed[] = (string) $id;
+		}
+
+		if ( $changed ) {
+			History::push(
+				Fields::option_name( $slug, Core::instance()->get_pages()[ $slug ] ?? array() ),
+				array(
+					'time'    => time(),
+					'user'    => get_current_user_id(),
+					'page'    => $slug,
+					'ability' => $ability,
+					'changes' => $changes,
+					'secrets' => $secrets,
+				)
+			);
+		}
+
+		return array(
+			'values'   => $result['values'],
+			'previous' => $previous,
+			'changed'  => $changed,
+		);
+	}
+
+	/**
+	 * Write new values into a page's option, or none if one is refused.
+	 * The caller checks permission; which fields may be written is checked here.
+	 *
+	 * @param string $slug       Page slug.
+	 * @param array  $new_values Field id to value in schema form.
+	 * @return array|\WP_Error Keys: storable (the named fields in stored form), stored and written (the
+	 *                         option before and after), before and values (every readable field, likewise).
+	 */
+	private static function write( string $slug, array $new_values ) {
 		$config  = Core::instance()->get_pages()[ $slug ] ?? array();
 		$fields  = Fields::from_page( $config );
 		$visible = Fields::visible( $config, $fields );
@@ -439,54 +524,18 @@ class Abilities {
 		$before = self::read_values( $slug );
 
 		// Only the named keys are replaced: everything else stored stays as it is.
-		update_option( $option, array_replace( $stored, $storable ) );
+		if ( $storable ) {
+			update_option( $option, array_replace( $stored, $storable ) );
+		}
 
 		$written = get_option( $option );
-		$written = is_array( $written ) ? $written : array();
-		$values  = self::read_values( $slug );
-
-		$previous = array();
-		$changes  = array();
-		$secrets  = array();
-		$changed  = array();
-		foreach ( array_keys( $storable ) as $id ) {
-			if ( $visible[ $id ]['secret'] ) {
-				// Never read back, so compare what is stored.
-				if ( ( $stored[ $id ] ?? null ) === ( $written[ $id ] ?? null ) ) {
-					continue;
-				}
-				$secrets[] = (string) $id;
-			} else {
-				if ( $before[ $id ] === $values[ $id ] ) {
-					continue;
-				}
-				$previous[ $id ] = $before[ $id ];
-				$changes[ $id ]  = array(
-					'before' => $before[ $id ],
-					'after'  => $values[ $id ],
-				);
-			}
-			$changed[] = (string) $id;
-		}
-
-		if ( $record && $changed ) {
-			History::push(
-				$option,
-				array(
-					'time'    => time(),
-					'user'    => get_current_user_id(),
-					'page'    => $slug,
-					'ability' => $ability,
-					'changes' => $changes,
-					'secrets' => $secrets,
-				)
-			);
-		}
 
 		return array(
-			'values'   => $values,
-			'previous' => $previous,
-			'changed'  => $changed,
+			'storable' => $storable,
+			'stored'   => $stored,
+			'written'  => is_array( $written ) ? $written : array(),
+			'before'   => $before,
+			'values'   => self::read_values( $slug ),
 		);
 	}
 
@@ -653,17 +702,19 @@ class Abilities {
 			'additionalProperties' => false,
 			'default'              => array(),
 		);
-		$by_fields = self::object_schema(
-			array(
-				'fields' => array_merge(
-					$ids,
-					array(
-						'description' => 'Field ids. Leave out for all fields.',
-						'minItems'    => 1,
-					)
-				),
-			)
-		) + array( 'default' => array() );
+		$by_fields = function ( string $description ) use ( $ids ) {
+			return self::object_schema(
+				array(
+					'fields' => array_merge(
+						$ids,
+						array(
+							'description' => $description,
+							'minItems'    => 1,
+						)
+					),
+				)
+			) + array( 'default' => array() );
+		};
 
 		$changes = self::object_schema(
 			array(
@@ -694,7 +745,7 @@ class Abilities {
 			'get'      => array(
 				'label'            => sprintf( 'Get %s settings', $title ),
 				'description'      => sprintf( 'Returns the current settings of %s. Secret values are never returned. Changes nothing.', $title ),
-				'input_schema'     => $by_fields,
+				'input_schema'     => $by_fields( 'Field ids. Leave out for all fields.' ),
 				'output_schema'    => self::object_schema( array( 'values' => $values ) ),
 				'execute_callback' => function ( $input ) use ( $slug ) {
 					return self::get( $slug, (array) $input );
@@ -740,8 +791,8 @@ class Abilities {
 			),
 			'reset'    => array(
 				'label'            => sprintf( 'Reset %s settings', $title ),
-				'description'      => sprintf( 'Overwrites settings of %s with their defaults: the named fields, or every field if none are named. A secret that is reset cannot be put back.', $title ),
-				'input_schema'     => $by_fields,
+				'description'      => sprintf( 'Overwrites settings of %s with their defaults: the named fields, or every field that is not secret if none are named. A secret that is reset cannot be put back.', $title ),
+				'input_schema'     => $by_fields( 'Field ids. Leave out for all fields that are not secret.' ),
 				'output_schema'    => $changes,
 				'execute_callback' => function ( $input ) use ( $slug ) {
 					return self::reset( $slug, (array) $input );

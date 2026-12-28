@@ -110,11 +110,11 @@ $limit = function () {
 	return 2;
 };
 add_filter( 'wp_sockets_history_limit', $limit );
-History::push( 'fx_basic_settings', array( 'changes' => array() ) );
+History::push( 'fx_basic_settings', array( 'page' => 'fx-basic', 'changes' => array() ) );
 check( 'limit is filterable', 2 === count( get_option( 'fx_basic_settings_wp_sockets_history' ) ) );
 remove_filter( 'wp_sockets_history_limit', $limit );
 add_filter( 'wp_sockets_history_limit', '__return_zero' );
-History::push( 'fx_basic_settings', array( 'changes' => array() ) );
+History::push( 'fx_basic_settings', array( 'page' => 'fx-basic', 'changes' => array() ) );
 check( 'a limit of zero keeps nothing', array() === get_option( 'fx_basic_settings_wp_sockets_history' ) );
 remove_filter( 'wp_sockets_history_limit', '__return_zero' );
 
@@ -188,6 +188,34 @@ History::pop( 'fx_pair', 'fx-pair-a' );
 check( "pop removes only that page's entry", null === History::latest( 'fx_pair', 'fx-pair-a' ) && $y === History::latest( 'fx_pair', 'fx-pair-b' ) && array( $y ) === get_option( 'fx_pair_wp_sockets_history' ) );
 History::pop( 'fx_pair', 'fx-pair-a' );
 check( 'pop with no entry of that page removes nothing', 1 === count( get_option( 'fx_pair_wp_sockets_history' ) ) );
+
+// The limit is per page: a busy page does not push out the entries of another.
+$push  = function ( $slug, $n ) {
+	History::push( 'fx_pair', array( 'page' => $slug, 'changes' => array( 'n' => $n ) ) );
+};
+$count = function () {
+	return array_count_values( array_column( get_option( 'fx_pair_wp_sockets_history' ), 'page' ) );
+};
+delete_option( 'fx_pair_wp_sockets_history' );
+$push( 'fx-pair-b', 0 );
+for ( $i = 0; $i < 12; $i++ ) {
+	$push( 'fx-pair-a', $i );
+}
+$list = get_option( 'fx_pair_wp_sockets_history' );
+check( 'each page keeps its own newest entries', array( 'fx-pair-b' => 1, 'fx-pair-a' => 10 ) === $count() && 2 === $list[1]['changes']['n'] && 11 === end( $list )['changes']['n'] );
+$seen  = array();
+$limit = function ( $max, $option, $slug = null ) use ( &$seen ) {
+	$seen = array( $max, $option, $slug );
+	return 'fx-pair-a' === $slug ? 1 : $max;
+};
+add_filter( 'wp_sockets_history_limit', $limit, 10, 3 );
+$push( 'fx-pair-a', 12 );
+check( 'the limit filter gets the page', array( 10, 'fx_pair', 'fx-pair-a' ) === $seen && array( 'fx-pair-b' => 1, 'fx-pair-a' => 1 ) === $count() );
+remove_filter( 'wp_sockets_history_limit', $limit, 10 );
+add_filter( 'wp_sockets_history_limit', '__return_zero' );
+$push( 'fx-pair-a', 13 );
+check( "a limit of zero leaves the other page's entries", array( 'fx-pair-b' => 1 ) === $count() );
+remove_filter( 'wp_sockets_history_limit', '__return_zero' );
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
 // A sanitizer's own error, whatever its data, comes out as ours.

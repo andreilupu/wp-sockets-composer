@@ -10,34 +10,41 @@ namespace WPSockets\Core;
 /**
  * Class History
  *
- * One list of entries per option, oldest first. An entry holds: time, user,
- * page (slug of the page whose
- * ability made it), ability (update or reset), changes (field id to before and after, in schema
- * form) and secrets (ids of changed fields whose values are never recorded).
- * Pages can share an option, so entries are read back per page.
+ * One list of entries per option, oldest first. An entry holds: time, user, page (slug of the
+ * page whose ability made it), ability (update or reset), changes (field id to before and
+ * after, in schema form) and secrets (ids of changed fields whose values are never recorded).
+ * Pages can share an option, so entries are read back, and limited, per page.
  */
 class History {
 
 	/**
-	 * Add an entry, dropping the oldest ones over the limit.
+	 * Add an entry, dropping its page's oldest ones over the limit.
 	 *
 	 * @param string $option_name Option the change was made to.
 	 * @param array  $entry       Entry.
 	 */
 	public static function push( string $option_name, array $entry ): void {
+		$slug      = (string) ( $entry['page'] ?? '' );
 		$entries   = self::entries( $option_name );
 		$entries[] = $entry;
 
 		/**
-		 * Filters the number of changes kept per option.
+		 * Filters the number of changes kept per page.
 		 *
 		 * @param int    $limit       Entry limit.
 		 * @param string $option_name Option name.
+		 * @param string $slug        Slug of the page the change was made on.
 		 */
-		$limit = (int) apply_filters( 'wp_sockets_history_limit', 10, $option_name );
+		$limit = (int) apply_filters( 'wp_sockets_history_limit', 10, $option_name, $slug );
 
-		// array_slice() with an offset of -0 would keep everything.
-		self::save( $option_name, $limit > 0 ? array_slice( $entries, -$limit ) : array() );
+		$kept = array();
+		foreach ( array_reverse( $entries ) as $item ) {
+			if ( ( $item['page'] ?? null ) !== $slug || --$limit >= 0 ) {
+				$kept[] = $item;
+			}
+		}
+
+		self::save( $option_name, array_reverse( $kept ) );
 	}
 
 	/**

@@ -38,6 +38,11 @@ $page(
 				return 'yes' === $stored;
 			},
 		),
+		array(
+			'id'                => 'code',
+			'type'              => 'text',
+			'sanitize_callback' => 'strtoupper',
+		),
 	)
 );
 $page( 'fx-pair-b', 'b', array( array( 'id' => 'other', 'type' => 'text' ) ) );
@@ -73,6 +78,47 @@ $r = $undo->execute( array() );
 check( 'secret reported as not restored', ! is_wp_error( $r ) && array( 'title' ) === $r['restored'] && array( 'api_key' ) === $r['not_restored'] && 'K2' === get_option( 'fx_basic_settings' )['api_key'] && ! array_key_exists( 'api_key', $r['values'] ) );
 update_option( $history, 'garbage' );
 check( 'corrupted history means nothing to undo', fx_code( $undo->execute( array() ), 'wp_sockets_nothing_to_undo' ) );
+
+// A repeater is put back whole.
+fx_reset();
+$first = array( array( 'name' => 'a', 'qty' => 1 ), array( 'name' => 'b', 'qty' => null ) );
+$up->execute( array( 'values' => array( 'rows' => $first ) ) );
+$up->execute( array( 'values' => array( 'rows' => array( array( 'name' => 'c', 'qty' => 2 ) ) ) ) );
+$r = $undo->execute( array() );
+check( 'undo restores a repeater', ! is_wp_error( $r ) && array( 'rows' ) === $r['restored'] && $first === $r['values']['rows'] && $first === get_option( 'fx_basic_settings' )['rows'] );
+
+// The settings screen sends the whole option.
+$request         = new WP_REST_Request( 'POST', '/wp/v2/settings' );
+$screen          = get_option( 'fx_basic_settings' );
+$screen['rows']  = array( array( 'name' => 'on screen', 'qty' => 3 ) );
+$screen['title'] = 'On screen';
+$request->set_body_params( array( 'fx_basic_settings' => $screen ) );
+$status = rest_do_request( $request )->get_status();
+$e      = $undo->execute( array() );
+check( 'undo refuses after a save from the settings screen', 200 === $status && fx_code( $e, 'wp_sockets_undo_conflict' ) && array( 'rows' ) === $e->get_error_data()['fields'] && $screen == get_option( 'fx_basic_settings' ) && 1 === count( get_option( $history ) ) );
+
+// Another plugin can keep a write from happening, in whole or in part.
+fx_reset();
+$up->execute( array( 'values' => array( 'title' => 'Changed', 'count' => 5 ) ) );
+$o     = get_option( 'fx_basic_settings' );
+$h     = get_option( $history );
+$block = function ( $value, $old ) {
+	return $old;
+};
+add_filter( 'pre_update_option_fx_basic_settings', $block, 10, 2 );
+$e = $undo->execute( array() );
+remove_filter( 'pre_update_option_fx_basic_settings', $block, 10 );
+check( 'an undo that was not written is an error and keeps its entry', fx_code( $e, 'wp_sockets_undo_failed' ) && 500 === $e->get_error_data()['status'] && array( 'title', 'count' ) === $e->get_error_data()['fields'] && $o === get_option( 'fx_basic_settings' ) && $h === get_option( $history ) );
+$part = function ( $value ) {
+	$value['title'] = 'Changed';
+	return $value;
+};
+add_filter( 'pre_update_option_fx_basic_settings', $part );
+$e = $undo->execute( array() );
+remove_filter( 'pre_update_option_fx_basic_settings', $part );
+check( 'an undo written in part is taken back', fx_code( $e, 'wp_sockets_undo_failed' ) && array( 'title' ) === $e->get_error_data()['fields'] && $o === get_option( 'fx_basic_settings' ) && $h === get_option( $history ) );
+$r = $undo->execute( array() );
+check( 'and works once writes do', ! is_wp_error( $r ) && 'Hello' === $r['values']['title'] );
 
 // A before value that is no longer allowed, as after a select choice is removed.
 fx_reset();
@@ -119,9 +165,26 @@ check( 'reset can be undone', ! is_wp_error( $r ) && 9 === $r['values']['count']
 fx_reset();
 $up->execute( array( 'values' => array( 'api_key' => 'S3' ) ) );
 $r = $reset->execute( array() );
-check( 'full reset clears a secret without showing it', ! is_wp_error( $r ) && '' === get_option( 'fx_basic_settings' )['api_key'] && in_array( 'api_key', $r['changed'], true ) && ! array_key_exists( 'api_key', $r['values'] ) && ! array_key_exists( 'api_key', $r['previous'] ) );
+check( 'full reset leaves a secret alone', ! is_wp_error( $r ) && array() === $r['changed'] && 'S3' === get_option( 'fx_basic_settings' )['api_key'] );
+$r = $reset->execute( array( 'fields' => array( 'api_key' ) ) );
+check( 'a secret is reset when named, without showing it', ! is_wp_error( $r ) && '' === get_option( 'fx_basic_settings' )['api_key'] && in_array( 'api_key', $r['changed'], true ) && ! array_key_exists( 'api_key', $r['values'] ) && ! array_key_exists( 'api_key', $r['previous'] ) );
 $r = $undo->execute( array() );
 check( 'a reset secret is not restored', ! is_wp_error( $r ) && in_array( 'api_key', $r['not_restored'], true ) && '' === get_option( 'fx_basic_settings' )['api_key'] );
+
+// Stored values that read as the default are not rewritten, and defaults are not filled in.
+fx_reset();
+$raw = array( 'count' => '3', 'mode' => 'gone', 'enabled' => '0' );
+fx_seed( 'fx_basic_settings', $raw );
+$r = $reset->execute( array() );
+check( 'full reset leaves what reads as the default', ! is_wp_error( $r ) && array() === $r['changed'] && $raw === get_option( 'fx_basic_settings' ) && false === get_option( $history ) );
+$r = $reset->execute( array( 'fields' => array( 'mode', 'title' ) ) );
+check( 'so does a reset by field', ! is_wp_error( $r ) && array() === $r['changed'] && $raw === get_option( 'fx_basic_settings' ) );
+fx_seed( 'fx_basic_settings', $raw + array( 'title' => 'X' ) );
+$r = $reset->execute( array() );
+check( 'only what differs is reset', ! is_wp_error( $r ) && array( 'title' ) === $r['changed'] && $raw + array( 'title' => 'Hello' ) === get_option( 'fx_basic_settings' ) );
+fx_reset();
+$reset->execute( array() );
+check( 'reset stores nothing on a fresh site', 'none' === get_option( 'fx_basic_settings', 'none' ) );
 
 // A repeater with a secret child is write-only as a whole.
 $bare = 'fx-bare/';
@@ -132,7 +195,9 @@ check( 'undo leaves a secret repeater as it is', ! is_wp_error( $r ) && array( '
 check( 'undo restores an empty select and number', ! is_wp_error( $r ) && '' === $r['values']['pick'] && null === $r['values']['amount'] );
 wp_get_ability( $bare . 'update-settings' )->execute( array( 'values' => array( 'pick' => 'b', 'amount' => 2 ) ) );
 $r = wp_get_ability( $bare . 'reset-settings' )->execute( array() );
-check( 'reset works without declared defaults', ! is_wp_error( $r ) && '' === $r['values']['pick'] && null === $r['values']['amount'] && array() === get_option( 'fx_bare' )['vault'] );
+check( 'reset works without declared defaults', ! is_wp_error( $r ) && '' === $r['values']['pick'] && null === $r['values']['amount'] && $rows === get_option( 'fx_bare' )['vault'] );
+$r = wp_get_ability( $bare . 'reset-settings' )->execute( array( 'fields' => array( 'vault' ) ) );
+check( 'a secret repeater is reset when named', ! is_wp_error( $r ) && array( 'vault' ) === $r['changed'] && array() === get_option( 'fx_bare' )['vault'] );
 
 // Two pages sharing one option.
 wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'flag' => true ) ) );
@@ -142,6 +207,11 @@ $r      = wp_get_ability( 'fx-pair/a-undo-settings-change' )->execute( array() )
 check( "undo reverts only its page's change", ! is_wp_error( $r ) && array( 'flag' ) === $r['restored'] && array( 'flag' => 'no', 'other' => 'two' ) === get_option( 'fx_pair' ) );
 check( "undo leaves the other page's entry alone", array( $theirs ) === get_option( 'fx_pair_wp_sockets_history' ) );
 check( 'a page with no entry of its own has nothing to undo', fx_code( wp_get_ability( 'fx-pair/a-undo-settings-change' )->execute( array() ), 'wp_sockets_nothing_to_undo' ) );
+// The sanitizer changes the old value on its way back: that is still a write.
+fx_seed( 'fx_pair', array( 'code' => 'old' ) );
+wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'code' => 'new' ) ) );
+$r = wp_get_ability( 'fx-pair/a-undo-settings-change' )->execute( array() );
+check( 'undo accepts what the sanitizer makes of the old value', ! is_wp_error( $r ) && array( 'code' ) === $r['restored'] && 'OLD' === get_option( 'fx_pair' )['code'] );
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
 
