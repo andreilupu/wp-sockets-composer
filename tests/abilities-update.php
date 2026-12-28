@@ -21,6 +21,40 @@ function fx_code( $result, string ...$codes ): bool {
 	return is_wp_error( $result ) && in_array( $result->get_error_code(), $codes, true );
 }
 
+// Two pages sharing one option, registered before anything asks for abilities.
+$page = function ( $slug, $prefix, $sockets ) {
+	wp_sockets_register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'id' => 'fx_pair', 'sockets' => $sockets, 'abilities' => array( 'prefix' => $prefix ) ) );
+};
+delete_option( 'fx_pair' );
+delete_option( 'fx_pair_wp_sockets_history' );
+$page(
+	'fx-pair-a',
+	'a',
+	array(
+		array(
+			'id'                => 'flag',
+			'type'              => 'checkbox',
+			'sanitize_callback' => function ( $value ) {
+				return $value ? 'yes' : 'no';
+			},
+			'prepare_callback'  => function ( $stored ) {
+				return 'yes' === $stored;
+			},
+		),
+		array(
+			'id'                => 'code',
+			'type'              => 'text',
+			'sanitize_callback' => function ( $value ) {
+				if ( 'bad' === $value ) {
+					return new WP_Error( 'fx_bad', 'Bad code.' );
+				}
+				return 'none' === $value ? null : $value;
+			},
+		),
+	)
+);
+$page( 'fx-pair-b', 'b', array( array( 'id' => 'other', 'type' => 'text' ) ) );
+
 fx_reset();
 fx_seed( 'fx_basic_settings', array( 'title' => 'T', 'license_key' => 'LK', 'legacy_key' => 'keep', 'blob' => 'raw' ) );
 $up  = wp_get_ability( 'fx-basic-settings/update-settings' );
@@ -68,9 +102,9 @@ for ( $i = 0; $i < 12; $i++ ) {
 	$up->execute( array( 'values' => array( 'notes' => "n$i" ) ) );
 }
 check( 'history capped at 10', 10 === count( get_option( 'fx_basic_settings_wp_sockets_history' ) ) );
-check( 'latest is the newest entry', 'n11' === History::latest( 'fx_basic_settings' )['changes']['notes']['after'] );
-History::pop( 'fx_basic_settings' );
-check( 'pop removes the newest entry', 'n10' === History::latest( 'fx_basic_settings' )['changes']['notes']['after'] && 9 === count( get_option( 'fx_basic_settings_wp_sockets_history' ) ) );
+check( 'latest is the newest entry', 'n11' === History::latest( 'fx_basic_settings', 'fx-basic' )['changes']['notes']['after'] );
+History::pop( 'fx_basic_settings', 'fx-basic' );
+check( 'pop removes the newest entry', 'n10' === History::latest( 'fx_basic_settings', 'fx-basic' )['changes']['notes']['after'] && 9 === count( get_option( 'fx_basic_settings_wp_sockets_history' ) ) );
 
 $limit = function () {
 	return 2;
@@ -81,13 +115,22 @@ check( 'limit is filterable', 2 === count( get_option( 'fx_basic_settings_wp_soc
 remove_filter( 'wp_sockets_history_limit', $limit );
 add_filter( 'wp_sockets_history_limit', '__return_zero' );
 History::push( 'fx_basic_settings', array( 'changes' => array() ) );
-check( 'a limit of zero keeps nothing', null === History::latest( 'fx_basic_settings' ) );
+check( 'a limit of zero keeps nothing', array() === get_option( 'fx_basic_settings_wp_sockets_history' ) );
 remove_filter( 'wp_sockets_history_limit', '__return_zero' );
 
 update_option( 'fx_basic_settings_wp_sockets_history', 'broken', false );
-check( 'unreadable history reads as empty', null === History::latest( 'fx_basic_settings' ) );
-update_option( 'fx_basic_settings_wp_sockets_history', array( array( 'changes' => array() ), 'junk', array( 'time' => 1 ) ), false );
-check( 'unreadable entries are skipped', array( 'changes' => array() ) === History::latest( 'fx_basic_settings' ) );
+check( 'unreadable history reads as empty', null === History::latest( 'fx_basic_settings', 'fx-basic' ) );
+$mine = array(
+	'page'    => 'fx-basic',
+	'changes' => array(),
+);
+update_option( 'fx_basic_settings_wp_sockets_history', array( $mine, 'junk', array( 'page' => 'fx-basic' ) ), false );
+check( 'unreadable entries are skipped', $mine === History::latest( 'fx_basic_settings', 'fx-basic' ) );
+$unowned = array( array( 'changes' => array() ), array( 'page' => 7, 'changes' => array() ) );
+update_option( 'fx_basic_settings_wp_sockets_history', array_merge( array( $mine ), $unowned ), false );
+check( 'entries without a page are skipped', $mine === History::latest( 'fx_basic_settings', 'fx-basic' ) );
+History::pop( 'fx_basic_settings', 'fx-basic' );
+check( 'pop leaves entries without a page', $unowned === get_option( 'fx_basic_settings_wp_sockets_history' ) );
 
 fx_seed( 'fx_basic_settings', array( 'count' => 5 ) );
 $r = $up->execute( array( 'values' => array( 'count' => 5 ) ) );
@@ -110,40 +153,11 @@ check( 'secret repeater written', ! is_wp_error( $r ) && array( array( 'token' =
 check( 'secret repeater not returned', ! is_wp_error( $r ) && ! array_key_exists( 'vault', $r['values'] ) && ! array_key_exists( 'vault', $r['previous'] ) );
 $vault->execute( array( 'values' => array( 'vault' => array( array( 'token' => 'NEWSECRET' ) ) ) ) );
 $json = wp_json_encode( get_option( 'fx_bare_wp_sockets_history' ) );
-check( 'no row content of a secret repeater in history', false === strpos( $json, 'SECRET' ) && false === strpos( $json, 'token' ) && array( 'vault' ) === History::latest( 'fx_bare' )['secrets'] );
+check( 'no row content of a secret repeater in history', false === strpos( $json, 'SECRET' ) && false === strpos( $json, 'token' ) && array( 'vault' ) === History::latest( 'fx_bare', 'fx-bare' )['secrets'] );
 
-// Custom sanitizers, and two pages sharing one option. apply() needs no registered ability.
-$page = function ( $slug, $sockets ) {
-	wp_sockets_register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'id' => 'fx_pair', 'sockets' => $sockets ) );
-};
+// Custom sanitizers, and two pages sharing one option.
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
-$page(
-	'fx-pair-a',
-	array(
-		array(
-			'id'                => 'flag',
-			'type'              => 'checkbox',
-			'sanitize_callback' => function ( $value ) {
-				return $value ? 'yes' : 'no';
-			},
-			'prepare_callback'  => function ( $stored ) {
-				return 'yes' === $stored;
-			},
-		),
-		array(
-			'id'                => 'code',
-			'type'              => 'text',
-			'sanitize_callback' => function ( $value ) {
-				if ( 'bad' === $value ) {
-					return new WP_Error( 'fx_bad', 'Bad code.' );
-				}
-				return 'none' === $value ? null : $value;
-			},
-		),
-	)
-);
-$page( 'fx-pair-b', array( array( 'id' => 'other', 'type' => 'text' ) ) );
 fx_seed( 'fx_pair', array( 'other' => ' raw ' ) );
 $r = Abilities::apply( 'fx-pair-a', array( 'flag' => true ), 'update' );
 check( 'custom stored shape written, schema form returned', ! is_wp_error( $r ) && array( 'other' => ' raw ', 'flag' => 'yes' ) === get_option( 'fx_pair' ) && true === $r['values']['flag'] && array( 'flag' => false ) === $r['previous'] );
@@ -153,7 +167,19 @@ $e = Abilities::apply( 'fx-pair-a', array( 'code' => 'none' ), 'update' );
 check( 'sanitizer null saves nothing', fx_code( $e, 'wp_sockets_invalid_value' ) && ! isset( get_option( 'fx_pair' )['code'] ) );
 check( "another page's field is unknown", fx_code( Abilities::apply( 'fx-pair-a', array( 'other' => 'x' ), 'update' ), 'wp_sockets_field_unknown' ) );
 $r = Abilities::apply( 'fx-pair-b', array( 'other' => 'set' ), 'reset' );
-check( 'shared option keeps one history', ! is_wp_error( $r ) && array( 'other' => 'set', 'flag' => 'yes' ) === get_option( 'fx_pair' ) && 2 === count( get_option( 'fx_pair_wp_sockets_history' ) ) && 'reset' === History::latest( 'fx_pair' )['ability'] );
+check( 'shared option keeps one history', ! is_wp_error( $r ) && array( 'other' => 'set', 'flag' => 'yes' ) === get_option( 'fx_pair' ) && 2 === count( get_option( 'fx_pair_wp_sockets_history' ) ) && 'reset' === History::latest( 'fx_pair', 'fx-pair-b' )['ability'] );
+
+delete_option( 'fx_pair' );
+delete_option( 'fx_pair_wp_sockets_history' );
+$a = wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'code' => 'one' ) ) );
+$b = wp_get_ability( 'fx-pair/b-update-settings' )->execute( array( 'values' => array( 'other' => 'two' ) ) );
+$x = History::latest( 'fx_pair', 'fx-pair-a' );
+$y = History::latest( 'fx_pair', 'fx-pair-b' );
+check( 'each page sees its own newest entry', ! is_wp_error( $a ) && ! is_wp_error( $b ) && 'fx-pair-a' === ( $x['page'] ?? '' ) && array( 'code' ) === array_keys( $x['changes'] ) && 'fx-pair-b' === ( $y['page'] ?? '' ) && array( 'other' ) === array_keys( $y['changes'] ) );
+History::pop( 'fx_pair', 'fx-pair-a' );
+check( "pop removes only that page's entry", null === History::latest( 'fx_pair', 'fx-pair-a' ) && $y === History::latest( 'fx_pair', 'fx-pair-b' ) && array( $y ) === get_option( 'fx_pair_wp_sockets_history' ) );
+History::pop( 'fx_pair', 'fx-pair-a' );
+check( 'pop with no entry of that page removes nothing', 1 === count( get_option( 'fx_pair_wp_sockets_history' ) ) );
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
 finish();

@@ -384,6 +384,7 @@ class Abilities {
 				array(
 					'time'    => time(),
 					'user'    => get_current_user_id(),
+					'page'    => $slug,
 					'ability' => $ability,
 					'changes' => $changes,
 					'secrets' => $secrets,
