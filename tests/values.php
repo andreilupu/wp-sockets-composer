@@ -285,4 +285,164 @@ $called['prepare_callback'] = function () {
 $broken                     = $listed;
 $broken['prepare_callback'] = $called['prepare_callback'];
 check( 'a prepare_callback result is checked too', 3 === Values::prepare( $called, 1 ) && $listed['default'] === Values::prepare( $broken, array() ) );
+// A custom value that fails validation is never converted into one that passes.
+$shaped = Fields::from_page(
+	array(
+		'sockets' => array(
+			array(
+				'id'     => 'map',
+				'type'   => 'fx_custom',
+				'schema' => array( 'type' => 'object' ),
+			),
+			array(
+				'id'     => 'size',
+				'type'   => 'fx_custom',
+				'schema' => array( 'type' => 'integer' ),
+			),
+		),
+	)
+);
+check( 'custom array not split from a string', $rejected( $f['tags'], 'a,b' ) && 'a,b' === Values::cast( $f['tags'], 'a,b' ) && 'a,b' === Values::sanitize( $f['tags'], 'a,b' ) );
+check( 'custom object not made from an empty string', $rejected( $shaped['map'], '' ) && '' === Values::cast( $shaped['map'], '' ) && '' === Values::sanitize( $shaped['map'], '' ) );
+check( 'custom integer not made from a string', $rejected( $shaped['size'], '5' ) );
+check( 'custom stored shape still read through core', array( 'a', 'b' ) === Values::prepare( $f['tags'], 'a,b' ) && 5 === Values::prepare( $shaped['size'], '5' ) );
+
+$legacy_rows = Fields::from_page(
+	array(
+		'sockets' => array(
+			array(
+				'id'      => 'flag',
+				'type'    => 'checkbox',
+				'default' => '1',
+			),
+			array(
+				'id'      => 'amount',
+				'type'    => 'number',
+				'default' => '',
+			),
+			array(
+				'id'      => 'pick',
+				'type'    => 'select',
+				'default' => '',
+				'choices' => array( 'a' ),
+			),
+			array(
+				'id'       => 'list',
+				'type'     => 'repeater',
+				'children' => array(
+					array(
+						'id'   => 'name',
+						'type' => 'text',
+					),
+					array(
+						'id'      => 'qty',
+						'type'    => 'number',
+						'default' => '',
+						'max'     => 10,
+					),
+					array(
+						'id'       => 'inner',
+						'type'     => 'repeater',
+						'children' => array(
+							array(
+								'id'      => 'on',
+								'type'    => 'checkbox',
+								'default' => '1',
+							),
+							array(
+								'id'   => 'label',
+								'type' => 'text',
+							),
+						),
+					),
+				),
+			),
+		),
+	)
+);
+$list        = $legacy_rows['list'];
+check(
+	'a legacy child default keeps both rows',
+	array(
+		array(
+			'name' => 'a',
+			'qty'  => null,
+		),
+		array(
+			'name' => 'b',
+			'qty'  => 2,
+		),
+	) === Values::prepare(
+		$list,
+		array(
+			array(
+				'name' => 'a',
+				'qty'  => '',
+			),
+			array(
+				'name' => 'b',
+				'qty'  => '2',
+			),
+		)
+	)
+);
+$bad_row = array(
+	array(
+		'name' => 'a',
+		'qty'  => 99,
+	),
+);
+$fixed   = array(
+	array(
+		'name' => 'a',
+		'qty'  => null,
+	),
+);
+check( 'one bad child keeps the others', Values::prepare( $list, $bad_row ) === $fixed );
+$good = array( 'name' => 'g' );
+check( 'a non-array row is dropped alone', array( $good, $good ) === Values::prepare( $list, array( $good, 'x', $good ) ) );
+check(
+	'nested rows are repaired one by one',
+	array(
+		array(
+			'name'  => 'a',
+			'inner' => array(
+				array(
+					'on'    => true,
+					'label' => 'l',
+				),
+			),
+		),
+	) === Values::prepare(
+		$list,
+		array(
+			array(
+				'name'  => 'a',
+				'inner' => array(
+					array(
+						'on'    => 'maybe',
+						'label' => 'l',
+					),
+					7,
+				),
+			),
+		)
+	)
+);
+check( 'rows over the limit are kept', 101 === count( Values::prepare( $list, array_fill( 0, 101, $good ) ) ) );
+check( 'a value that is not a list reads as the default', array() === Values::prepare( $list, $good ) );
+$returns                     = $list;
+$returns['prepare_callback'] = function ( $stored ) {
+	return $stored;
+};
+check( 'a prepare_callback result is repaired row by row', Values::prepare( $returns, $bad_row ) === $fixed );
+$cast_defaults = Values::defaults( $legacy_rows );
+check( 'defaults are in schema form', true === $cast_defaults['flag'] && null === $cast_defaults['amount'] && '' === $cast_defaults['pick'] && array() === $cast_defaults['list'] );
+$own = true;
+foreach ( array( 'flag', 'amount', 'pick' ) as $id ) {
+	$field = $legacy_rows[ $id ];
+	$own   = $own && true === Values::validate( $field, Values::cast( $field, $field['default'] ) );
+}
+check( 'cast own default validates', $own && true === Values::validate( $legacy_rows['amount'], Values::cast( $legacy_rows['amount'], '' ) ) );
+check( 'cast child default validates in a row', true === Values::validate( $list, Values::cast( $list, array( array( 'qty' => '' ) ) ) ) );
 finish();

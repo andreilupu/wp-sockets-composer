@@ -58,22 +58,17 @@ class Values {
 	 */
 	public static function validate( array $field, $value ) {
 		// An empty select or number is outside its own schema.
-		if ( ! $field['known'] || $value === $field['default'] ) {
+		if ( ! $field['known'] || self::default_of( $field ) === $value ) {
 			return true;
 		}
 
-		$schema = $field['schema'];
-
-		// Core also accepts "5" as a number and "a" as an array, so check the type first.
-		if ( isset( $schema['type'] ) && ! self::has_type( $value, (array) $schema['type'] ) ) {
-			return self::invalid( $field, sprintf( '%s is not of type %s.', $field['id'], implode( ' or ', (array) $schema['type'] ) ) );
-		}
-
 		if ( 'repeater' === $field['kind'] ) {
-			return self::validate_rows( $field, $value );
+			return is_array( $value ) && wp_is_numeric_array( $value )
+				? self::validate_rows( $field, $value )
+				: self::invalid( $field, sprintf( '%s is not of type array.', $field['id'] ) );
 		}
 
-		$result = rest_validate_value_from_schema( $value, $schema, $field['id'] );
+		$result = self::check_schema( $field, $value );
 		if ( is_wp_error( $result ) ) {
 			return self::invalid( $field, $result->get_error_message() );
 		}
@@ -117,52 +112,62 @@ class Values {
 				return self::sanitize_rows( $field['children'], $value );
 
 			default:
-				// Core would turn "abc" into 0 for a number, so only a passing value is converted.
 				return self::cast_custom( $field, $value );
 		}
 	}
 
 	/**
 	 * Turn a stored value into schema form. Secret repeater children are left out.
-	 * A value that cannot be read as the field's schema gives the field's default.
+	 * What cannot be read as the schema gives the default: for a repeater, one row value at a time.
 	 *
 	 * @param array $field  Field definition.
 	 * @param mixed $stored Stored value.
 	 * @return mixed
 	 */
 	public static function prepare( array $field, $stored ) {
-		$repeater = 'repeater' === $field['kind'];
-		// The declared default may be in a legacy form too.
-		$field['default'] = self::cast( $field, $field['default'] );
+		$callback = $field['prepare_callback'];
+		$value    = $callback ? call_user_func( $callback, $stored ) : $stored;
 
-		if ( $field['prepare_callback'] ) {
-			$value = call_user_func( $field['prepare_callback'], $stored );
-		} elseif ( $repeater ) {
-			// Anything but an array would become an empty list, which passes.
-			$value = is_array( $stored ) ? self::prepare_rows( $field['children'], $stored ) : $stored;
-		} else {
-			$value = self::cast( $field, $stored );
+		if ( 'repeater' === $field['kind'] ) {
+			if ( ! is_array( $value ) || ! wp_is_numeric_array( $value ) ) {
+				$value = self::default_of( $field );
+			} elseif ( $callback ) {
+				// Already in schema form: preparing the children would convert it twice.
+				$value = self::repair_rows( $field['children'], $value );
+			} else {
+				$value = self::prepare_rows( $field['children'], $value );
+			}
+
+			return self::strip_secrets( $field['children'], $value );
 		}
 
-		if ( $repeater && is_array( $value ) ) {
-			$value = self::strip_secrets( $field['children'], $value );
+		if ( ! $callback ) {
+			$value = 'custom' === $field['kind'] ? self::coerce_custom( $field, $value ) : self::cast( $field, $value );
 		}
 
-		if ( is_wp_error( self::validate( $field, $value ) ) ) {
-			$value = $field['default'];
-		}
-
-		return $repeater ? self::strip_secrets( $field['children'], $value ) : $value;
+		return is_wp_error( self::validate( $field, $value ) ) ? self::default_of( $field ) : $value;
 	}
 
 	/**
-	 * Default value of each field.
+	 * Default value of each field, in schema form.
 	 *
 	 * @param array $fields Definitions from Fields::from_page().
 	 * @return array Field id to default.
 	 */
 	public static function defaults( array $fields ): array {
-		return array_column( $fields, 'default', 'id' );
+		return array_map( array( self::class, 'default_of' ), $fields );
+	}
+
+	/**
+	 * A field's default in schema form. The declared one may be in a legacy form.
+	 *
+	 * @param array $field Field definition.
+	 * @return mixed
+	 */
+	private static function default_of( array $field ) {
+		return 'custom' === $field['kind']
+			? self::coerce_custom( $field, $field['default'] )
+			: self::cast( $field, $field['default'] );
 	}
 
 	/**
@@ -297,13 +302,28 @@ class Values {
 	}
 
 	/**
-	 * Convert a custom value the way the REST API would, if it passes the schema.
+	 * Convert a custom value, only if it already passes: core would turn "a,b" into a list.
 	 *
 	 * @param array $field Field definition.
 	 * @param mixed $value Value.
 	 * @return mixed
 	 */
 	private static function cast_custom( array $field, $value ) {
+		if ( ! $field['known'] || is_wp_error( self::check_schema( $field, $value ) ) ) {
+			return $value;
+		}
+
+		return self::coerce_custom( $field, $value );
+	}
+
+	/**
+	 * Convert a custom value the way the REST API would, for reading what is stored.
+	 *
+	 * @param array $field Field definition.
+	 * @param mixed $value Value.
+	 * @return mixed
+	 */
+	private static function coerce_custom( array $field, $value ) {
 		if ( ! $field['known'] || is_wp_error( rest_validate_value_from_schema( $value, $field['schema'], $field['id'] ) ) ) {
 			return $value;
 		}
@@ -311,6 +331,24 @@ class Values {
 		$cast = rest_sanitize_value_from_schema( $value, $field['schema'], $field['id'] );
 
 		return is_wp_error( $cast ) ? $value : $cast;
+	}
+
+	/**
+	 * Check a value against the field's schema, its type strictly.
+	 *
+	 * @param array $field Field definition.
+	 * @param mixed $value Value.
+	 * @return true|\WP_Error
+	 */
+	private static function check_schema( array $field, $value ) {
+		$schema = $field['schema'];
+
+		// Core also accepts "5" as a number and "a" as an array, so check the type first.
+		if ( isset( $schema['type'] ) && ! self::has_type( $value, (array) $schema['type'] ) ) {
+			return new \WP_Error( 'rest_invalid_type', sprintf( '%s is not of type %s.', $field['id'], implode( ' or ', (array) $schema['type'] ) ) );
+		}
+
+		return rest_validate_value_from_schema( $value, $schema, $field['id'] );
 	}
 
 	/**
@@ -436,6 +474,34 @@ class Values {
 		}
 
 		return $prepared;
+	}
+
+	/**
+	 * Replace each invalid row value with the child's default, and drop what is not a row.
+	 *
+	 * @param array $children Child definitions.
+	 * @param array $rows     Rows in schema form.
+	 * @return array
+	 */
+	private static function repair_rows( array $children, array $rows ): array {
+		$repaired = array();
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) && ! is_object( $row ) ) {
+				continue;
+			}
+			$item = array_intersect_key( (array) $row, $children );
+			foreach ( $item as $id => $value ) {
+				$child = $children[ $id ];
+				if ( 'repeater' === $child['kind'] && is_array( $value ) && wp_is_numeric_array( $value ) ) {
+					$item[ $id ] = self::repair_rows( $child['children'], $value );
+				} elseif ( is_wp_error( self::validate( $child, $value ) ) ) {
+					$item[ $id ] = self::default_of( $child );
+				}
+			}
+			$repaired[] = $item;
+		}
+
+		return $repaired;
 	}
 
 	/**
