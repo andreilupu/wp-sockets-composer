@@ -59,7 +59,9 @@ class Fields {
 		return array_filter(
 			$fields,
 			function ( array $field ) use ( $excluded ) {
+				// A repeater row is only as typed as its loosest child.
 				return $field['known']
+					&& ! in_array( false, array_column( $field['children'], 'known' ), true )
 					&& ! in_array( $field['id'], $excluded, true )
 					&& ! array_intersect( $field['ancestors'], $excluded );
 			}

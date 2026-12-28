@@ -35,4 +35,37 @@ check( 'secret stays visible', isset( $v['api_key'] ) );
 check( 'typo in exclusions reported', array( 'no_such_field' ) === Fields::unknown_exclusions( $basic ) );
 $b = Fields::from_page( $pages['fx-broken'] );
 check( 'socket without id skipped, duplicate kept once', array( 'dup' ) === array_keys( $b ) );
+$mixed = array(
+	'sockets' => array(
+		array(
+			'id'       => 'loose',
+			'type'     => 'repeater',
+			'children' => array(
+				array(
+					'id'   => 'name',
+					'type' => 'text',
+				),
+				array(
+					'id'   => 'blob',
+					'type' => 'fx_custom',
+				),
+			),
+		),
+		array(
+			'id'       => 'strict',
+			'type'     => 'repeater',
+			'children' => array(
+				array(
+					'id'   => 'name',
+					'type' => 'text',
+				),
+			),
+		),
+	),
+);
+$m     = Fields::from_page( $mixed );
+$mv    = Fields::visible( $mixed, $m );
+check( 'repeater with a schema-less child is still a field', isset( $m['loose'] ) && false === $m['loose']['children']['blob']['known'] );
+check( 'repeater with a schema-less child hidden', ! isset( $mv['loose'] ) );
+check( 'repeater with known children stays visible', isset( $mv['strict'] ) );
 finish();
