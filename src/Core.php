@@ -121,10 +121,11 @@ class Core {
 			$options[ $config['id'] ?? $page_slug ][] = $config;
 		}
 
-		// Once per option: a second sanitizer would drop the fields of the other pages sharing it.
+		// Once per option: a second sanitizer would not know the fields of the other pages sharing it.
 		foreach ( $options as $option_name => $configs ) {
 			register_setting(
-				'general', // Group? Or maybe a custom group? 'general' makes it available in options.
+				// Not a group of core's: saving one of its screens empties every option of the group it did not send.
+				'wp_sockets',
 				$option_name,
 				array(
 					'type'              => 'object',

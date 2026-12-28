@@ -42,6 +42,18 @@ class Fields {
 	);
 
 	/**
+	 * What surrounds a socket at the top level: see walk().
+	 *
+	 * @var array
+	 */
+	const TOP_LEVEL = array(
+		'ancestors' => array(),
+		'group'     => '',
+		'dataform'  => false,
+		'secret'    => false,
+	);
+
+	/**
 	 * The option a page stores its values in.
 	 *
 	 * @param string $slug   Page slug.
@@ -61,7 +73,7 @@ class Fields {
 	public static function from_page( array $config ): array {
 		$fields     = array();
 		$containers = array();
-		self::walk( $config['sockets'] ?? array(), array(), '', $fields, $containers );
+		self::walk( $config['sockets'] ?? array(), self::TOP_LEVEL, $fields, $containers );
 
 		return $fields;
 	}
@@ -112,7 +124,7 @@ class Fields {
 	public static function unknown_exclusions( array $config ): array {
 		$fields     = array();
 		$containers = array();
-		self::walk( $config['sockets'] ?? array(), array(), '', $fields, $containers );
+		self::walk( $config['sockets'] ?? array(), self::TOP_LEVEL, $fields, $containers );
 
 		$ids = array_merge( array_map( 'strval', array_keys( $fields ) ), $containers );
 
@@ -121,15 +133,17 @@ class Fields {
 
 	/**
 	 * Collect the fields and container ids of one level of sockets.
+	 * Any socket with children contains them, whatever its type: a tab needs no type, and a
+	 * custom type may render its children. Only a repeater keeps them to itself.
 	 *
 	 * @param mixed    $sockets    Socket list.
-	 * @param string[] $ancestors  Ids of the containing groups and dataforms.
-	 * @param string   $group      Label of the nearest container.
+	 * @param array    $around     What the sockets are in. Keys: ancestors (ids of the containers),
+	 *                             group (label of the nearest one), dataform (whether a dataform
+	 *                             renders the sockets), secret (whether a container is secret).
 	 * @param array    $fields     Definitions collected so far.
 	 * @param string[] $containers Container ids collected so far.
-	 * @param bool     $dataform   Whether a dataform renders these sockets.
 	 */
-	private static function walk( $sockets, array $ancestors, string $group, array &$fields, array &$containers, bool $dataform = false ): void {
+	private static function walk( $sockets, array $around, array &$fields, array &$containers ): void {
 		if ( ! is_array( $sockets ) ) {
 			return;
 		}
@@ -139,54 +153,65 @@ class Fields {
 				continue;
 			}
 
-			$id   = (string) ( $socket['id'] ?? '' );
-			$type = (string) ( $socket['type'] ?? '' );
+			$id     = (string) ( $socket['id'] ?? '' );
+			$type   = (string) ( $socket['type'] ?? '' );
+			$nests  = 'repeater' !== $type && is_array( $socket['children'] ?? null );
+			$layout = in_array( $type, self::CONTAINERS, true ) || ( '' === $type && $nests );
 
-			// A container needs no id: it stores nothing.
-			if ( in_array( $type, self::CONTAINERS, true ) ) {
-				$inside = $ancestors;
-				if ( '' !== $id ) {
-					$inside[]     = $id;
-					$containers[] = $id;
+			// A custom container may store a value of its own too, so it is also a field.
+			if ( ! $layout ) {
+				if ( isset( $fields[ $id ] ) ) {
+					_doing_it_wrong(
+						'wp_sockets_register_page',
+						sprintf( 'Duplicate socket id "%s": only the first is used.', esc_html( $id ) ),
+						'0.1.0'
+					);
+				} elseif ( '' !== $id ) {
+					$fields[ $id ] = self::definition( $id, $type, $socket, $around, $nests );
+				} elseif ( ! $nests ) {
+					_doing_it_wrong( 'wp_sockets_register_page', 'A socket without an id was skipped.', '0.1.0' );
 				}
-				self::walk( $socket['children'] ?? array(), $inside, (string) ( $socket['label'] ?? '' ), $fields, $containers, $dataform || 'dataform' === $type );
+			}
+
+			if ( ! $layout && ! $nests ) {
 				continue;
 			}
 
-			if ( '' === $id ) {
-				_doing_it_wrong( 'wp_sockets_register_page', 'A socket without an id was skipped.', '0.1.0' );
-				continue;
+			$ancestors = $around['ancestors'];
+			if ( '' !== $id ) {
+				$ancestors[]  = $id;
+				$containers[] = $id;
 			}
-
-			if ( isset( $fields[ $id ] ) ) {
-				_doing_it_wrong(
-					'wp_sockets_register_page',
-					sprintf( 'Duplicate socket id "%s": only the first is used.', esc_html( $id ) ),
-					'0.1.0'
-				);
-				continue;
-			}
-
-			$fields[ $id ] = self::definition( $id, $type, $socket, $ancestors, $group, $dataform );
+			self::walk(
+				$socket['children'] ?? array(),
+				array(
+					'ancestors' => $ancestors,
+					'group'     => (string) ( $socket['label'] ?? '' ),
+					// Anything but a group renders its children itself, without the dataform.
+					'dataform'  => 'dataform' === $type || ( 'group' === $type && $around['dataform'] ),
+					'secret'    => ! empty( $socket['secret'] ?? $around['secret'] ),
+				),
+				$fields,
+				$containers
+			);
 		}
 	}
 
 	/**
 	 * Definition of one field.
 	 *
-	 * @param string   $id        Field id.
-	 * @param string   $type      Socket type.
-	 * @param array    $socket    Socket config.
-	 * @param string[] $ancestors Ids of the containing groups and dataforms.
-	 * @param string   $group     Label of the nearest container.
-	 * @param bool     $dataform  Whether a dataform renders the field.
+	 * @param string $id     Field id.
+	 * @param string $type   Socket type.
+	 * @param array  $socket Socket config.
+	 * @param array  $around What the socket is in: see walk().
+	 * @param bool   $nests  Whether the socket also contains other fields.
 	 * @return array
 	 */
-	private static function definition( string $id, string $type, array $socket, array $ancestors, string $group, bool $dataform ): array {
+	private static function definition( string $id, string $type, array $socket, array $around, bool $nests ): array {
 		$known    = true;
 		$rules    = array();
 		$children = array();
-		$behaves  = $dataform ? self::DATAFORM_TYPES[ $type ] ?? $type : $type;
+		$behaves  = $around['dataform'] ? self::DATAFORM_TYPES[ $type ] ?? $type : $type;
 		// The built-in a field behaves as. A dataform type may share its name with a custom one.
 		$kind = str_replace( 'dataform:', '', $behaves );
 
@@ -238,7 +263,7 @@ class Fields {
 
 			case 'repeater':
 				$containers = array();
-				self::walk( $socket['children'] ?? array(), array(), '', $children, $containers );
+				self::walk( $socket['children'] ?? array(), self::TOP_LEVEL, $children, $containers );
 				$schema = self::repeater_schema( $id, $children );
 				$empty  = array();
 				break;
@@ -251,7 +276,7 @@ class Fields {
 		}
 
 		// Rows are replaced whole, so one secret anywhere in them makes the repeater write-only.
-		$secret = ! empty( $socket['secret'] ) || in_array( true, array_column( $children, 'secret' ), true );
+		$secret = ! empty( $socket['secret'] ?? $around['secret'] ) || in_array( true, array_column( $children, 'secret' ), true );
 
 		$sanitize = $socket['sanitize_callback'] ?? null;
 		$prepare  = $socket['prepare_callback'] ?? null;
@@ -262,8 +287,9 @@ class Fields {
 			'kind'              => $kind,
 			'label'             => (string) ( $socket['label'] ?? '' ),
 			'help'              => (string) ( $socket['description'] ?? $socket['help'] ?? '' ),
-			'group'             => $group,
-			'ancestors'         => $ancestors,
+			'group'             => $around['group'],
+			'ancestors'         => $around['ancestors'],
+			'nests'             => $nests,
 			'default'           => array_key_exists( 'default', $socket ) ? $socket['default'] : $empty,
 			'secret'            => $secret,
 			'known'             => $known,

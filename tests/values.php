@@ -25,8 +25,11 @@ check( 'repeater row not an object', is_wp_error( Values::validate( $f['rows'], 
 check( 'repeater row with unknown key', is_wp_error( Values::validate( $f['rows'], array( array( 'name' => 'n', 'evil' => 1 ) ) ) ) );
 check( 'repeater over limit', is_wp_error( Values::validate( $f['rows'], array_fill( 0, 101, array( 'name' => 'n' ) ) ) ) );
 check( 'custom schema validated', true === Values::validate( $f['tags'], array( 'a' ) ) && is_wp_error( Values::validate( $f['tags'], 'a' ) ) );
-check( 'text sanitized', 'hi' === Values::sanitize( $f['title'], ' <b>hi</b> ' ) );
-check( 'textarea keeps newlines', "a\nb" === Values::sanitize( $f['notes'], "a\nb" ) );
+$raw = " <b>hi</b> 1 < 2\n a%20b ";
+check( 'text and textarea are not altered', Values::sanitize( $f['title'], $raw ) === $raw && Values::sanitize( $f['notes'], $raw ) === $raw );
+check( 'a select value is not altered', 'a  <b>' === Values::sanitize( $f['mode'], 'a  <b>' ) );
+check( 'a number can be null and a select empty, whatever the default', true === Values::validate( $f['count'], null ) && true === Values::validate( $f['mode'], '' ) );
+check( 'a cleared number and select read as cleared', null === Values::prepare( $f['count'], '' ) && null === Values::prepare( $f['count'], null ) && '' === Values::prepare( $f['mode'], '' ) );
 $legacy = Fields::from_page( $pages['fx-legacy'] );
 check( 'custom sanitizer shapes storage', '1' === Values::sanitize( $legacy['flag'], true ) );
 check( 'stored legacy shape reads as boolean', true === Values::prepare( $legacy['flag'], '1' ) && false === Values::prepare( $legacy['flag'], '0' ) );

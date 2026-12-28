@@ -144,7 +144,15 @@ check( 'unknown row key refused, not dropped', fx_code( $e, 'wp_sockets_invalid_
 
 fx_seed( 'fx_basic_settings', 'corrupted' );
 $r = $up->execute( array( 'values' => array( 'title' => ' <b>Clean</b> ' ) ) );
-check( 'non-array option counts as empty and values are sanitized', ! is_wp_error( $r ) && array( 'title' => 'Clean' ) === get_option( 'fx_basic_settings' ) );
+check( 'non-array option counts as empty and text is stored as typed', ! is_wp_error( $r ) && array( 'title' => ' <b>Clean</b> ' ) === get_option( 'fx_basic_settings' ) );
+
+foreach ( array( "if (a<b && c>d) { x = '<div>'; }", "url('a%20b.png')" ) as $code ) {
+	$r = $up->execute( array( 'values' => array( 'notes' => $code ) ) );
+	check( "a textarea keeps {$code}", ! is_wp_error( $r ) && $code === $r['values']['notes'] && $code === get_option( 'fx_basic_settings' )['notes'] );
+}
+$up->execute( array( 'values' => array( 'count' => 5, 'mode' => 'b' ) ) );
+$r = $up->execute( array( 'values' => array( 'count' => null, 'mode' => '' ) ) );
+check( 'a number and a select with defaults can be cleared', ! is_wp_error( $r ) && null === $r['values']['count'] && '' === $r['values']['mode'] && array( 'count', 'mode' ) === $r['changed'] );
 
 // A repeater with a secret child is write-only as a whole.
 $vault = wp_get_ability( 'fx-bare/update-settings' );
@@ -210,6 +218,13 @@ wp_sockets_register_page(
 			$own( 'keyed', array( 'reason' => 'x' ) ),
 			$own( 'object', (object) array( 'reason' => 'x' ) ),
 			array(
+				'id'                => 'mute',
+				'type'              => 'text',
+				'sanitize_callback' => function () {
+					return new WP_Error( 'x', null );
+				},
+			),
+			array(
 				'id'       => 'list',
 				'type'     => 'repeater',
 				'children' => array( $own( 'cell', null ) ),
@@ -237,6 +252,7 @@ $refused = function ( array $values, string $field ) use ( $kept ) {
 };
 check( "a sanitizer's error with a reason in its data is wrapped", $refused( array( 'keyed' => 'v' ), 'keyed' ) );
 check( "a sanitizer's error with object data is wrapped", $refused( array( 'object' => 'v' ), 'object' ) );
+check( 'an error without a message is wrapped', $refused( array( 'mute' => 'v' ), 'mute' ) );
 check( 'a row rejection names the repeater', $refused( array( 'list' => array( array( 'cell' => 'v' ) ) ), 'list' ) );
 $e = Abilities::apply( 'fx-odd', array( 'list' => array( array( 'cell' => 'v' ) ) ), 'update' );
 check( 'and the row and message', fx_code( $e, 'wp_sockets_invalid_value' ) && 'Row 1: Own.' === $e->get_error_data()['reason'] );

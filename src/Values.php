@@ -50,15 +50,14 @@ class Values {
 	}
 
 	/**
-	 * Check a value already in schema form. The field's own default always passes.
+	 * Check a value already in schema form. The field's own default and its empty value always pass.
 	 *
 	 * @param array $field Field definition.
 	 * @param mixed $value Value.
 	 * @return true|\WP_Error
 	 */
 	public static function validate( array $field, $value ) {
-		// An empty select or number is outside its own schema.
-		if ( ! $field['known'] || self::default_of( $field ) === $value ) {
+		if ( ! $field['known'] || in_array( $value, self::always_valid( $field ), true ) ) {
 			return true;
 		}
 
@@ -84,7 +83,27 @@ class Values {
 	}
 
 	/**
+	 * Values a field accepts even where they are outside its schema: its default, and for a
+	 * number or a select the value that means nothing is set.
+	 *
+	 * @param array $field Field definition.
+	 * @return array
+	 */
+	public static function always_valid( array $field ): array {
+		$values = array( self::default_of( $field ) );
+
+		if ( in_array( $field['kind'], array( 'number', 'integer' ), true ) ) {
+			$values[] = null;
+		} elseif ( 'select' === $field['kind'] ) {
+			$values[] = '';
+		}
+
+		return $values;
+	}
+
+	/**
 	 * Turn a value in schema form into the form to store.
+	 * Text and choices are stored as given: they may hold code, and escaping is for output.
 	 * A value that validate() rejects for its shape is returned as given, so it stays rejected.
 	 *
 	 * @param array $field Field definition.
@@ -104,9 +123,11 @@ class Values {
 
 			case 'text':
 			case 'textarea':
-			case 'string':
 			case 'select':
-				return is_string( $value ) ? self::sanitize_string( $field, $value ) : $value;
+				return $value;
+
+			case 'string':
+				return is_string( $value ) ? self::sanitize_string( $field['type'], $value ) : $value;
 
 			case 'repeater':
 				return self::sanitize_rows( $field['children'], $value );
@@ -218,33 +239,29 @@ class Values {
 	}
 
 	/**
-	 * Sanitize a string by what it holds.
+	 * Sanitize a string field of a dataform by what it holds.
 	 *
-	 * @param array  $field Field definition.
+	 * @param string $type  Socket type.
 	 * @param string $value Value.
 	 * @return string
 	 */
-	private static function sanitize_string( array $field, string $value ): string {
-		if ( 'textarea' === $field['kind'] ) {
-			return sanitize_textarea_field( $value );
-		}
-
-		if ( 'string' === $field['kind'] ) {
+	private static function sanitize_string( string $type, string $value ): string {
+		switch ( $type ) {
 			// Any cleaning would change a password.
-			if ( 'password' === $field['type'] ) {
+			case 'password':
 				return $value;
-			}
+
 			// A malformed address stays as it is: emptying it would make it pass.
-			if ( 'email' === $field['type'] ) {
+			case 'email':
 				return is_email( trim( $value ) ) ? sanitize_email( $value ) : $value;
-			}
-			if ( 'url' === $field['type'] ) {
+
+			case 'url':
 				$url = esc_url_raw( $value );
 				return '' === $url ? $value : $url;
-			}
-		}
 
-		return sanitize_text_field( $value );
+			default:
+				return sanitize_text_field( $value );
+		}
 	}
 
 	/**

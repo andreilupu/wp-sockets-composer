@@ -182,4 +182,67 @@ foreach ( $native as $type => $expected ) {
 }
 $outside = Fields::from_page( array( 'sockets' => $children ) );
 check( 'the same type outside a dataform is custom', false === $outside['f_color']['known'] && false === $outside['f_integer']['known'] );
+
+// Containers the package does not model.
+$boxed = array(
+	'exclude_from_abilities' => array( 'shut' ),
+	'sockets'                => array(
+		array(
+			'id'       => 'tab',
+			'label'    => 'Tab',
+			'children' => array( $name ),
+		),
+		array(
+			'type'     => 'fx_box',
+			'children' => array(
+				array(
+					'id'   => 'inner',
+					'type' => 'number',
+				),
+			),
+		),
+		array(
+			'id'       => 'shut',
+			'type'     => 'fx_box',
+			'children' => array(
+				array(
+					'id'   => 'hidden',
+					'type' => 'text',
+				),
+			),
+		),
+		array(
+			'id'       => 'safe',
+			'type'     => 'fx_box',
+			'secret'   => true,
+			'children' => array(
+				array(
+					'id'   => 'pin',
+					'type' => 'text',
+				),
+				array(
+					'id'     => 'hint',
+					'type'   => 'text',
+					'secret' => false,
+				),
+			),
+		),
+		$repeater(
+			'list',
+			array(
+				array(
+					'id'       => 'link',
+					'type'     => 'fx_box',
+					'children' => array( $name ),
+				),
+			)
+		),
+	),
+);
+$x     = Fields::from_page( $boxed );
+check( 'a tab without a type is a container', ! isset( $x['tab'] ) && 'Tab' === ( $x['name']['group'] ?? null ) && array( 'tab' ) === $x['name']['ancestors'] );
+check( 'a custom container has its children typed, id or not', 'number' === ( $x['inner']['kind'] ?? null ) && 'text' === ( $x['hidden']['kind'] ?? null ) );
+check( 'excluding a custom container hides its children', ! isset( Fields::visible( $boxed, $x )['hidden'] ) && isset( Fields::visible( $boxed, $x )['inner'] ) );
+check( 'a secret container makes its children secret unless they opt out', true === ( $x['pin']['secret'] ?? null ) && false === ( $x['hint']['secret'] ?? null ) );
+check( 'a custom container in a row keeps its own key beside its children', array( 'link', 'name' ) === array_keys( $x['list']['children'] ) );
 finish();

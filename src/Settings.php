@@ -110,18 +110,16 @@ class Settings {
 		foreach ( array_intersect_key( $fields, $incoming ) as $id => $field ) {
 			$next = $incoming[ $id ];
 
-			if ( ! $field['known'] ) {
-				$value[ $id ] = $next;
-				continue;
-			}
+			// Without a schema there is nothing to check, but the field's own sanitizer still runs.
+			if ( $field['known'] ) {
+				if ( 'repeater' === $field['kind'] ) {
+					$next = self::clean_rows( $field['children'], $next );
+				}
 
-			if ( 'repeater' === $field['kind'] ) {
-				$next = self::clean_rows( $field['children'], $next );
-			}
-
-			$next = Values::cast( $field, $next );
-			if ( is_wp_error( Values::validate( $field, $next ) ) ) {
-				continue;
+				$next = Values::cast( $field, $next );
+				if ( is_wp_error( Values::validate( $field, $next ) ) ) {
+					continue;
+				}
 			}
 
 			$next = self::storable( $field, $next );
@@ -131,6 +129,9 @@ class Settings {
 
 			$value[ $id ] = $next;
 		}
+
+		// A key no socket declares may be written by a custom socket's script: it is kept as received.
+		$value = array_replace( $value, array_diff_key( $incoming, $fields ) );
 
 		self::$results[ $option_name ] = $value;
 
@@ -202,7 +203,7 @@ class Settings {
 		// The callback's own error data is never read: it can have any shape.
 		if ( $custom && ( null === $next || is_wp_error( $next ) ) ) {
 			$reason = null === $next ? '' : $next->get_error_message();
-			return Values::invalid( $field, '' === $reason ? 'The value was rejected.' : $reason );
+			return Values::invalid( $field, is_string( $reason ) && '' !== $reason ? $reason : 'The value was rejected.' );
 		}
 
 		// A leaf sanitizer returns the stored shape, which the schema does not describe.

@@ -740,7 +740,7 @@ class Abilities {
 	}
 
 	/**
-	 * Schema of one field's value, which also accepts the field's default.
+	 * Schema of one field's value, which also accepts the field's default and empty value.
 	 *
 	 * @param array $field  Field definition.
 	 * @param bool  $output Whether the value is one read from storage.
@@ -759,10 +759,15 @@ class Abilities {
 			}
 		}
 
-		// An empty select or number, among others, is outside its own schema.
-		$default = Values::defaults( array( $field ) )[0];
-		if ( is_wp_error( rest_validate_value_from_schema( $default, $schema, $field['id'] ) ) ) {
-			$schema = array( 'anyOf' => array( $schema, self::only_schema( $default ) ) );
+		$accepted = array( $schema );
+		foreach ( Values::always_valid( $field ) as $value ) {
+			$only = self::only_schema( $value );
+			if ( is_wp_error( rest_validate_value_from_schema( $value, $schema, $field['id'] ) ) && ! in_array( $only, $accepted, true ) ) {
+				$accepted[] = $only;
+			}
+		}
+		if ( count( $accepted ) > 1 ) {
+			$schema = array( 'anyOf' => $accepted );
 		}
 
 		$description = trim( $field['label'] . '. ' . $field['help'], '. ' );

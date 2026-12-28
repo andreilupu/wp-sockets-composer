@@ -18,19 +18,20 @@ fx_seed( 'fx_basic_settings', array( 'title' => 'Old', 'count' => 4, 'legacy_key
 $res = fx_save( 'fx_basic_settings', array( 'title' => ' <i>New</i> ', 'count' => '99', 'enabled' => '1', 'mode' => 'zzz', 'evil' => 'x', 'blob' => array( 'any' => 'thing' ), 'rows' => array( array( 'name' => 'n', 'qty' => '2', 'junk' => 1 ), 'not a row' ) ) );
 $o   = get_option( 'fx_basic_settings' );
 check( 'save succeeds', 200 === $res->get_status() );
-check( 'text sanitized and stored', 'New' === $o['title'] );
+check( 'text stored as typed', ' <i>New</i> ' === $o['title'] );
 check( 'invalid number keeps stored value', 4 === $o['count'] );
 check( 'invalid select keeps stored value', 'b' === $o['mode'] );
 check( 'string boolean cast', true === $o['enabled'] );
-check( 'unknown incoming key dropped', ! isset( $o['evil'] ) );
+check( 'a key no socket declares is stored as received', 'x' === ( $o['evil'] ?? null ) );
 check( 'legacy stored key kept', 'keep me' === $o['legacy_key'] );
 check( 'schema-less custom type stored as received', array( 'any' => 'thing' ) === $o['blob'] );
 check( 'bad repeater rows and keys dropped', array( array( 'name' => 'n', 'qty' => 2 ) ) === $o['rows'] );
 fx_seed( 'fx_basic_settings', 'corrupted string' );
 $res = fx_save( 'fx_basic_settings', array( 'title' => 'Fresh' ) );
 check( 'non-array stored option treated as empty', 200 === $res->get_status() && array( 'title' => 'Fresh' ) === get_option( 'fx_basic_settings' ) );
-fx_save( 'fx-off', array( 'plain' => 'works', 'stray' => 1 ) );
-check( 'page without abilities is sanitized too', array( 'plain' => 'works' ) === get_option( 'fx-off' ) );
+// A number sent for a text field is stored as a string: the sign that a save was sanitized.
+fx_save( 'fx-off', array( 'plain' => 5, 'stray' => 1 ) );
+check( 'page without abilities is sanitized too', array( 'plain' => '5', 'stray' => 1 ) === get_option( 'fx-off' ) );
 fx_save( 'fx_legacy', array( 'flag' => true ) );
 check( 'custom sanitizer decides stored shape', array( 'flag' => '1' ) === get_option( 'fx_legacy' ) );
 
@@ -113,7 +114,7 @@ delete_option( 'fx_form' );
 delete_option( 'fx_shapes' );
 // Only a save through the settings endpoint is sanitized.
 $direct    = array(
-	'title'   => ' <i>x</i> ',
+	'title'   => 5,
 	'made_up' => 1,
 );
 $untouched = function () use ( $direct ) {
@@ -130,8 +131,8 @@ update_option( 'fx_basic_settings', array( 'title' => 'Old', 'count' => 4 ) );
 update_option( 'fx_basic_settings', array( 'title' => 'Old' ) );
 check( 'direct write can remove a key', array( 'title' => 'Old' ) === get_option( 'fx_basic_settings' ) );
 
-$res = fx_save( 'fx_basic_settings', array( 'title' => ' <i>Saved</i> ' ) );
-check( 'REST save is still sanitized', 200 === $res->get_status() && array( 'title' => 'Saved' ) === get_option( 'fx_basic_settings' ) );
+$res = fx_save( 'fx_basic_settings', array( 'title' => 5 ) );
+check( 'REST save is still sanitized', 200 === $res->get_status() && array( 'title' => '5' ) === get_option( 'fx_basic_settings' ) );
 check( 'direct write after a REST save is untouched', $untouched() );
 
 fx_user( 'subscriber' );
@@ -157,9 +158,9 @@ check( 'write during another route is untouched', true === $during );
 
 // Core matches routes without regard to case.
 $r = new WP_REST_Request( 'POST', '/WP/V2/Settings' );
-$r->set_body_params( array( 'fx-off' => array( 'plain' => 'cased', 'stray' => 1 ) ) );
+$r->set_body_params( array( 'fx-off' => array( 'plain' => 6 ) ) );
 rest_do_request( $r );
-check( 'route in another case is sanitized', array( 'plain' => 'cased' ) === get_option( 'fx-off' ) );
+check( 'route in another case is sanitized', array( 'plain' => '6', 'stray' => 1 ) === get_option( 'fx-off' ) );
 
 // A settings request made while a save is running must not switch the save's sanitizing off.
 $nested = function ( $response, $handler, $request ) {
@@ -169,9 +170,9 @@ $nested = function ( $response, $handler, $request ) {
 	return $response;
 };
 add_filter( 'rest_request_before_callbacks', $nested, 20, 3 );
-fx_save( 'fx-off', array( 'plain' => 'nested', 'stray' => 1 ) );
+fx_save( 'fx-off', array( 'plain' => 7 ) );
 remove_filter( 'rest_request_before_callbacks', $nested, 20 );
-check( 'nested settings request keeps the save sanitized', array( 'plain' => 'nested' ) === get_option( 'fx-off' ) );
+check( 'nested settings request keeps the save sanitized', array( 'plain' => '7', 'stray' => 1 ) === get_option( 'fx-off' ) );
 // A custom sanitizer rejects a value by returning an error or null.
 $picky  = array(
 	'id'                => 'code',
@@ -186,7 +187,7 @@ $picky  = array(
 $choice = array(
 	'id'      => 'pick',
 	'type'    => 'select',
-	// The second choice passes validation but not after sanitizing, which collapses the spaces.
+	// Text cleaning would collapse the spaces of the second choice.
 	'choices' => array( 'x', 'a  b' ),
 );
 $rows   = array(
@@ -255,19 +256,9 @@ check(
 		)
 	)
 );
-check(
-	'sibling of a custom child is rechecked after sanitizing',
-	$keeps(
-		'rows',
-		array(
-			array(
-				'code' => 'new',
-				'pick' => 'a  b',
-			),
-		)
-	)
-);
-check( 'nested rows are rechecked after sanitizing', $keeps( 'deep', array( array( 'rows' => array( array( 'pick' => 'a  b' ) ) ) ) ) );
+$spaced = array( array( 'rows' => array( array( 'pick' => 'a  b' ) ) ) );
+fx_save( 'fx_picky', array( 'deep' => $spaced ) );
+check( 'a select choice is stored unaltered, in nested rows too', get_option( 'fx_picky' )['deep'] === $spaced );
 fx_seed( 'fx_picky', $stored );
 fx_save(
 	'fx_picky',
@@ -340,6 +331,87 @@ fx_seed(
 	)
 );
 fx_save( 'fx_shared', $sent + array( 'stray' => 1 ) );
-check( 'later save changes the fields of both pages', get_option( 'fx_shared' ) === $sent );
+check( 'later save changes the fields of both pages', get_option( 'fx_shared' ) === $sent + array( 'stray' => 1 ) );
 delete_option( 'fx_shared' );
+
+// Text is code as often as prose: it must come back byte for byte.
+foreach ( array( "if (a<b && c>d) { x = '<div>'; }", "url('a%20b.png')" ) as $code ) {
+	fx_save( 'fx_basic_settings', array( 'notes' => $code ) );
+	check( "a textarea keeps {$code}", get_option( 'fx_basic_settings' )['notes'] === $code );
+}
+
+// Containers the package does not model: a tab without a type, and a custom type that renders its children.
+$inside = array(
+	array(
+		'id'   => 'amount',
+		'type' => 'number',
+	),
+	array(
+		'id'   => 'words',
+		'type' => 'text',
+	),
+);
+foreach ( array( 'a tab without a type' => array(), 'a custom container' => array( 'type' => 'fx_box' ) ) as $what => $extra ) {
+	$register( 'fx_tabs', array( $extra + array( 'id' => 'tab', 'children' => $inside ) ) );
+	fx_seed( 'fx_tabs', array( 'amount' => 1, 'words' => 'old' ) );
+	fx_save( 'fx_tabs', array( 'amount' => '7', 'words' => 'new' ) );
+	check( "{$what} saves its children", array( 'amount' => 7, 'words' => 'new' ) === get_option( 'fx_tabs' ) );
+	fx_save( 'fx_tabs', array( 'amount' => 'many' ) );
+	check( "{$what} has its children checked", 7 === get_option( 'fx_tabs' )['amount'] );
+}
+delete_option( 'fx_tabs' );
+
+// The callback of a custom type without a schema runs. An error may carry no message.
+$loose = array(
+	'id'                => 'loose',
+	'type'              => 'fx_custom',
+	'sanitize_callback' => function ( $value ) {
+		if ( 'null' === $value ) {
+			return null;
+		}
+		return 'bad' === $value ? new WP_Error( 'fx_bad', null ) : array( 'made' => $value );
+	},
+);
+$mute  = array(
+	'id'                => 'mute',
+	'type'              => 'text',
+	'sanitize_callback' => function ( $value ) {
+		return new WP_Error( 'fx_bad', 'null' === $value ? null : array( 'not', 'text' ) );
+	},
+);
+$register( 'fx_loose', array( $loose, $mute ) );
+fx_save( 'fx_loose', array( 'loose' => 'x' ) );
+check( 'a schema-less field goes through its sanitizer', array( 'loose' => array( 'made' => 'x' ) ) === get_option( 'fx_loose' ) );
+foreach ( array( 'bad', 'null' ) as $value ) {
+	fx_save( 'fx_loose', array( 'loose' => $value ) );
+	check( "a schema-less field keeps its value when its sanitizer refuses ({$value})", array( 'loose' => array( 'made' => 'x' ) ) === get_option( 'fx_loose' ) );
+}
+fx_seed( 'fx_loose', array( 'mute' => 'kept' ) );
+foreach ( array( 'null', 'array' ) as $value ) {
+	try {
+		$status = fx_save( 'fx_loose', array( 'mute' => $value ) )->get_status();
+	} catch ( Throwable $thrown ) {
+		$status = get_class( $thrown );
+	}
+	check( "an error whose message is {$value} keeps the stored value", 200 === $status && array( 'mute' => 'kept' ) === get_option( 'fx_loose' ) );
+}
+delete_option( 'fx_loose' );
+
+// A declared default does not stop a number or a select from being cleared.
+fx_seed( 'fx_basic_settings', array( 'count' => 4, 'mode' => 'b' ) );
+fx_save( 'fx_basic_settings', array( 'count' => '', 'mode' => '' ) );
+check( 'a number and a select with defaults can be cleared', array( 'count' => null, 'mode' => '' ) === get_option( 'fx_basic_settings' ) );
+
+// What wp-admin/options.php does when Settings > General is saved: null for each option of the group not posted.
+global $new_allowed_options;
+$kept = array( 'title' => 'Kept' );
+fx_seed( 'fx_basic_settings', $kept );
+foreach ( preg_grep( '/^fx/', $new_allowed_options['general'] ?? array() ) as $option ) {
+	update_option( $option, null );
+}
+check( 'saving Settings > General leaves the option alone', get_option( 'fx_basic_settings' ) === $kept );
+check( 'options are registered in their own group', in_array( 'fx_basic_settings', $new_allowed_options['wp_sockets'] ?? array(), true ) );
+$shown = rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/settings' ) )->get_data();
+$res   = fx_save( 'fx_basic_settings', array( 'title' => 'Still saved' ) );
+check( 'the settings endpoint still shows and saves the option', $kept === (array) ( $shown['fx_basic_settings'] ?? null ) && 200 === $res->get_status() && 'Still saved' === get_option( 'fx_basic_settings' )['title'] );
 finish();
