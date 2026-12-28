@@ -206,5 +206,39 @@ add_action(
 				'abilities' => true,
 			)
 		);
+
+		// Fields without a declared default: their empty value is outside their schema.
+		$bare = array(
+			array(
+				'id'      => 'pick',
+				'type'    => 'select',
+				'label'   => 'Pick',
+				'choices' => array( 'a', 'b' ),
+			),
+			array(
+				'id'    => 'amount',
+				'type'  => 'number',
+				'label' => 'Amount',
+				'min'   => 1,
+			),
+		);
+		$page(
+			'fx-bare',
+			array_merge(
+				$bare,
+				array(
+					array(
+						'id'       => 'rows',
+						'type'     => 'repeater',
+						'label'    => 'Rows',
+						'children' => $bare,
+					),
+				)
+			),
+			array(
+				'id'        => 'fx_bare',
+				'abilities' => array( 'namespace' => 'fx-bare' ),
+			)
+		);
 	}
 );

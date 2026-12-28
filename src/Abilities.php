@@ -1,0 +1,630 @@
+<?php
+/**
+ * Abilities generated from a page's config.
+ *
+ * @package WPSockets\Core
+ */
+
+namespace WPSockets\Core;
+
+/**
+ * Class Abilities
+ *
+ * Registers five abilities for each page that sets `abilities`.
+ */
+class Abilities {
+
+	/**
+	 * Ability keys, as used in `only`, mapped to the name each one is registered with.
+	 *
+	 * @var array
+	 */
+	const SUFFIXES = array(
+		'describe' => 'describe-settings',
+		'get'      => 'get-settings',
+		'update'   => 'update-settings',
+		'undo'     => 'undo-settings-change',
+		'reset'    => 'reset-settings',
+	);
+
+	/**
+	 * Whether registration has already run.
+	 *
+	 * @var bool
+	 */
+	private static $registered = false;
+
+	/**
+	 * Hook registration, on WordPress versions that have the Abilities API.
+	 */
+	public static function init(): void {
+		if ( ! function_exists( 'wp_register_ability' ) ) {
+			return;
+		}
+
+		add_action( 'wp_abilities_api_categories_init', array( self::class, 'register_categories' ) );
+		add_action( 'wp_abilities_api_init', array( self::class, 'register' ) );
+	}
+
+	/**
+	 * Report a page that arrives after registration has run: it is not exposed.
+	 *
+	 * @param string $slug   Page slug.
+	 * @param array  $config Page config.
+	 */
+	public static function report_late( string $slug, array $config ): void {
+		if ( ! function_exists( 'wp_register_ability' ) ) {
+			return;
+		}
+
+		$late = self::$registered || ( did_action( 'wp_abilities_api_init' ) && ! doing_action( 'wp_abilities_api_init' ) );
+		if ( $late && self::options( $slug, $config )['enabled'] ) {
+			self::report( sprintf( 'Page "%s" was registered after abilities were initialised, so it has none.', $slug ) );
+		}
+	}
+
+	/**
+	 * The abilities settings of a page.
+	 *
+	 * @param string $slug   Page slug.
+	 * @param array  $config Page config.
+	 * @return array Keys: enabled, namespace, prefix, only.
+	 */
+	public static function options( string $slug, array $config ): array {
+		$abilities = $config['abilities'] ?? false;
+		$args      = is_array( $abilities ) ? $abilities : array();
+		$enabled   = false;
+
+		// The filter cannot switch on a page whose developer never asked for abilities.
+		if ( is_array( $abilities ) || $abilities ) {
+			$enabled = $args['enabled'] ?? true;
+			if ( is_callable( $enabled ) ) {
+				$enabled = call_user_func( $enabled );
+			}
+
+			/**
+			 * Filters whether a page's abilities are enabled.
+			 *
+			 * @param bool   $enabled Whether they are.
+			 * @param string $slug    Page slug.
+			 * @param array  $config  Page config.
+			 */
+			$enabled = apply_filters( 'wp_sockets_abilities_enabled', (bool) $enabled, $slug, $config );
+		}
+
+		$keys = array_keys( self::SUFFIXES );
+
+		return array(
+			'enabled'   => (bool) $enabled,
+			'namespace' => self::slugify( (string) ( $args['namespace'] ?? Fields::option_name( $slug, $config ) ) ),
+			'prefix'    => self::slugify( (string) ( $args['prefix'] ?? '' ) ),
+			'only'      => isset( $args['only'] ) ? array_values( array_intersect( $keys, (array) $args['only'] ) ) : $keys,
+		);
+	}
+
+	/**
+	 * The names of a page's abilities.
+	 *
+	 * @param string $slug   Page slug.
+	 * @param array  $config Page config.
+	 * @return array Key to full name. Empty without a usable namespace.
+	 */
+	public static function names( string $slug, array $config ): array {
+		$options = self::options( $slug, $config );
+		if ( '' === $options['namespace'] ) {
+			return array();
+		}
+
+		$start = $options['namespace'] . '/' . ( '' === $options['prefix'] ? '' : $options['prefix'] . '-' );
+		$names = array();
+		foreach ( $options['only'] as $key ) {
+			$names[ $key ] = $start . self::SUFFIXES[ $key ];
+		}
+
+		return $names;
+	}
+
+	/**
+	 * Register one category per namespace.
+	 * Hooked on wp_abilities_api_categories_init.
+	 */
+	public static function register_categories(): void {
+		foreach ( Core::instance()->get_pages() as $slug => $config ) {
+			$options = self::options( $slug, $config );
+
+			// The first page of a namespace names the category.
+			if ( ! $options['enabled'] || '' === $options['namespace'] || ! $options['only'] || wp_has_ability_category( $options['namespace'] ) ) {
+				continue;
+			}
+
+			wp_register_ability_category(
+				$options['namespace'],
+				array(
+					'label'       => (string) $config['page_title'],
+					'description' => sprintf( 'Settings of %s.', $config['page_title'] ),
+				)
+			);
+		}
+	}
+
+	/**
+	 * Register the abilities of every enabled page.
+	 * Hooked on wp_abilities_api_init.
+	 */
+	public static function register(): void {
+		self::$registered = true;
+
+		foreach ( Core::instance()->get_pages() as $slug => $config ) {
+			$slug = (string) $slug;
+			if ( self::options( $slug, $config )['enabled'] ) {
+				self::register_page( $slug, $config );
+			}
+		}
+	}
+
+	/**
+	 * Permission check shared by a page's abilities.
+	 *
+	 * @param string $slug Page slug.
+	 * @return bool|\WP_Error An error if the page's abilities are switched off.
+	 */
+	public static function can( string $slug ) {
+		$config = Core::instance()->get_pages()[ $slug ] ?? null;
+
+		if ( null === $config || ! self::options( $slug, $config )['enabled'] ) {
+			return new \WP_Error(
+				'wp_sockets_abilities_disabled',
+				'The abilities of this settings page are switched off.',
+				array( 'status' => 403 )
+			);
+		}
+
+		// The page's Save button needs manage_options too, whatever the page's capability.
+		return current_user_can( $config['capability'] ?? 'manage_options' ) && current_user_can( 'manage_options' );
+	}
+
+	/**
+	 * Current value of every field that may be read, in schema form.
+	 *
+	 * @param string $slug Page slug.
+	 * @return array Field id to value.
+	 */
+	public static function read_values( string $slug ): array {
+		$config = Core::instance()->get_pages()[ $slug ] ?? array();
+		$fields = self::readable( Fields::visible( $config, Fields::from_page( $config ) ) );
+		$stored = get_option( Fields::option_name( $slug, $config ) );
+		$stored = is_array( $stored ) ? $stored : array();
+		$values = Values::defaults( $fields );
+
+		foreach ( array_intersect_key( $fields, $stored ) as $id => $field ) {
+			$values[ $id ] = Values::prepare( $field, $stored[ $id ] );
+		}
+
+		return $values;
+	}
+
+	/**
+	 * The describe ability: what the page's settings are.
+	 *
+	 * @param string $slug Page slug.
+	 * @return array
+	 */
+	public static function describe( string $slug ): array {
+		$config   = Core::instance()->get_pages()[ $slug ] ?? array();
+		$fields   = Fields::visible( $config, Fields::from_page( $config ) );
+		$defaults = Values::defaults( $fields );
+		$stored   = get_option( Fields::option_name( $slug, $config ) );
+		$stored   = is_array( $stored ) ? $stored : array();
+		$list     = array();
+
+		foreach ( $fields as $id => $field ) {
+			$item = array(
+				'id'       => (string) $id,
+				'type'     => $field['type'],
+				'label'    => $field['label'],
+				'help'     => $field['help'],
+				'group'    => $field['group'],
+				'readable' => ! $field['secret'],
+			);
+
+			if ( $field['secret'] ) {
+				$item['has_value'] = ! in_array( $stored[ $id ] ?? null, array( null, '', array() ), true );
+			} else {
+				$item['default'] = $defaults[ $id ];
+			}
+
+			$item += array_intersect_key( $field['rules'], array_flip( array( 'choices', 'min', 'max', 'step', 'max_length' ) ) );
+
+			if ( 'custom' === $field['kind'] ) {
+				$item['schema'] = $field['schema'];
+			}
+
+			$list[] = $item;
+		}
+
+		return array(
+			'page'   => array(
+				'slug'  => $slug,
+				'title' => (string) ( $config['page_title'] ?? '' ),
+			),
+			'fields' => $list,
+		);
+	}
+
+	/**
+	 * The get ability: current values.
+	 *
+	 * @param string $slug  Page slug.
+	 * @param array  $input Ability input: optionally `fields`, a list of ids.
+	 * @return array|\WP_Error
+	 */
+	public static function get( string $slug, array $input ) {
+		$values = self::read_values( $slug );
+
+		if ( ! isset( $input['fields'] ) ) {
+			return array( 'values' => $values );
+		}
+
+		$requested = array_flip( (array) $input['fields'] );
+		$missing   = array_keys( array_diff_key( $requested, $values ) );
+
+		if ( $missing ) {
+			$config  = Core::instance()->get_pages()[ $slug ] ?? array();
+			$fields  = Fields::from_page( $config );
+			$visible = Fields::visible( $config, $fields );
+			$listed  = (array) ( $config['exclude_from_abilities'] ?? array() );
+
+			foreach ( $missing as $id ) {
+				// A secret is visible but never returned.
+				if ( isset( $visible[ $id ] ) ) {
+					continue;
+				}
+				if ( isset( $fields[ $id ] ) || in_array( (string) $id, $listed, true ) ) {
+					return new \WP_Error(
+						'wp_sockets_field_excluded',
+						sprintf( 'The field "%s" is not available to abilities.', $id ),
+						array(
+							'status' => 403,
+							'field'  => (string) $id,
+						)
+					);
+				}
+
+				return new \WP_Error(
+					'wp_sockets_field_unknown',
+					sprintf( 'There is no field "%s" on this page.', $id ),
+					array(
+						'status' => 400,
+						'field'  => (string) $id,
+					)
+				);
+			}
+		}
+
+		return array( 'values' => array_intersect_key( $values, $requested ) );
+	}
+
+	/**
+	 * Register one page's abilities, all of them or none.
+	 *
+	 * @param string $slug   Page slug.
+	 * @param array  $config Page config.
+	 */
+	private static function register_page( string $slug, array $config ): void {
+		$options = self::options( $slug, $config );
+		$only    = is_array( $config['abilities'] ) ? (array) ( $config['abilities']['only'] ?? array() ) : array();
+		$unknown = array_diff( $only, array_keys( self::SUFFIXES ) );
+
+		if ( $unknown ) {
+			self::report( sprintf( 'Page "%s": unknown entries in "only" were ignored: %s.', $slug, implode( ', ', $unknown ) ) );
+		}
+
+		if ( '' === $options['namespace'] ) {
+			self::report( sprintf( 'Page "%s" has no abilities: no namespace can be made from its id. Set abilities[namespace].', $slug ) );
+			return;
+		}
+
+		$names = self::names( $slug, $config );
+		foreach ( $names as $name ) {
+			if ( wp_has_ability( $name ) ) {
+				self::report( sprintf( 'Page "%s" has no abilities: "%s" is already registered.', $slug, $name ) );
+				return;
+			}
+		}
+
+		$fields = Fields::from_page( $config );
+
+		// Walking the page again repeats its notices, so only do it when there is something to check.
+		if ( ! empty( $config['exclude_from_abilities'] ) ) {
+			$typos = Fields::unknown_exclusions( $config );
+			if ( $typos ) {
+				self::report( sprintf( 'Page "%s": "exclude_from_abilities" names no such field: %s.', $slug, implode( ', ', $typos ) ) );
+			}
+		}
+
+		$untyped = self::untyped( $fields, (array) ( $config['exclude_from_abilities'] ?? array() ) );
+		if ( $untyped ) {
+			self::report( sprintf( 'Page "%s": custom fields without a "schema" are left out of abilities: %s.', $slug, implode( ', ', $untyped ) ) );
+		}
+
+		$definitions = self::definitions( $slug, (string) $config['page_title'], Fields::visible( $config, $fields ) );
+
+		foreach ( $names as $key => $name ) {
+			$definition = $definitions[ $key ];
+			$readonly   = in_array( $key, array( 'describe', 'get' ), true );
+
+			wp_register_ability(
+				$name,
+				array(
+					'label'               => $definition['label'],
+					'description'         => $definition['description'],
+					'category'            => $options['namespace'],
+					'input_schema'        => $definition['input_schema'],
+					'output_schema'       => $definition['output_schema'],
+					'execute_callback'    => $definition['execute_callback'],
+					'permission_callback' => function () use ( $slug ) {
+						return self::can( $slug );
+					},
+					'meta'                => array(
+						'show_in_rest'    => true,
+						// Never destructive and idempotent at once: WordPress would run it over DELETE.
+						'annotations'     => array(
+							'readonly'    => $readonly,
+							'destructive' => ! $readonly,
+							'idempotent'  => $readonly,
+						),
+						'wp_sockets_page' => $slug,
+					),
+				)
+			);
+		}
+	}
+
+	/**
+	 * What differs between the five abilities of a page.
+	 *
+	 * @param string $slug    Page slug.
+	 * @param string $title   Page title.
+	 * @param array  $visible Definitions abilities may see.
+	 * @return array Ability key to label, description, schemas and callback.
+	 */
+	private static function definitions( string $slug, string $title, array $visible ): array {
+		$writable = array();
+		foreach ( $visible as $id => $field ) {
+			$writable[ $id ] = self::value_schema( $field, false );
+		}
+
+		$readable = array();
+		foreach ( self::readable( $visible ) as $id => $field ) {
+			$readable[ $id ] = self::value_schema( $field, true );
+		}
+
+		$values = self::object_schema( $readable );
+		$ids    = array(
+			'type'  => 'array',
+			'items' => array( 'type' => 'string' ),
+		);
+
+		$no_input  = array(
+			'type'                 => 'object',
+			'additionalProperties' => false,
+			'default'              => array(),
+		);
+		$by_fields = self::object_schema(
+			array(
+				'fields' => array_merge(
+					$ids,
+					array(
+						'description' => 'Field ids. Leave out for all fields.',
+						'minItems'    => 1,
+					)
+				),
+			)
+		) + array( 'default' => array() );
+
+		$changes = self::object_schema(
+			array(
+				'values'   => $values,
+				'previous' => $values,
+				'changed'  => $ids,
+			)
+		);
+
+		// Replaced by the real callbacks when writing is implemented.
+		$stub = function () {
+			return new \WP_Error( 'wp_sockets_not_implemented', 'This ability is not implemented yet.', array( 'status' => 501 ) );
+		};
+
+		return array(
+			'describe' => array(
+				'label'            => sprintf( 'Describe %s settings', $title ),
+				'description'      => sprintf( 'Lists the settings of %s with their types, defaults and limits. Changes nothing.', $title ),
+				'input_schema'     => $no_input,
+				'output_schema'    => self::object_schema(
+					array(
+						'page'   => array( 'type' => 'object' ),
+						'fields' => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'object' ),
+						),
+					)
+				),
+				'execute_callback' => function () use ( $slug ) {
+					return self::describe( $slug );
+				},
+			),
+			'get'      => array(
+				'label'            => sprintf( 'Get %s settings', $title ),
+				'description'      => sprintf( 'Returns the current settings of %s. Secret values are never returned. Changes nothing.', $title ),
+				'input_schema'     => $by_fields,
+				'output_schema'    => self::object_schema( array( 'values' => $values ) ),
+				'execute_callback' => function ( $input ) use ( $slug ) {
+					return self::get( $slug, (array) $input );
+				},
+			),
+			'update'   => array(
+				'label'            => sprintf( 'Update %s settings', $title ),
+				'description'      => sprintf( 'Overwrites the given settings of %s. Fields not named keep their values; a list field is replaced whole.', $title ),
+				'input_schema'     => array_merge(
+					self::object_schema(
+						array(
+							'values' => array_merge( self::object_schema( $writable ), array( 'minProperties' => 1 ) ),
+						)
+					),
+					array( 'required' => array( 'values' ) )
+				),
+				'output_schema'    => $changes,
+				'execute_callback' => $stub,
+			),
+			'undo'     => array(
+				'label'            => sprintf( 'Undo a %s settings change', $title ),
+				'description'      => sprintf( 'Puts back the values from before the latest change made to %s through abilities. Secrets cannot be put back.', $title ),
+				'input_schema'     => $no_input,
+				'output_schema'    => self::object_schema(
+					array(
+						'values'       => $values,
+						'restored'     => $ids,
+						'not_restored' => array_merge( $ids, array( 'description' => 'Secret fields, which still hold their new values.' ) ),
+					)
+				),
+				'execute_callback' => $stub,
+			),
+			'reset'    => array(
+				'label'            => sprintf( 'Reset %s settings', $title ),
+				'description'      => sprintf( 'Overwrites settings of %s with their defaults: the named fields, or every field if none are named.', $title ),
+				'input_schema'     => $by_fields,
+				'output_schema'    => $changes,
+				'execute_callback' => $stub,
+			),
+		);
+	}
+
+	/**
+	 * Schema of one field's value, which also accepts the field's default.
+	 *
+	 * @param array $field  Field definition.
+	 * @param bool  $output Whether the value is one read from storage.
+	 * @return array
+	 */
+	private static function value_schema( array $field, bool $output ): array {
+		$schema = $field['schema'];
+
+		if ( 'repeater' === $field['kind'] ) {
+			// More rows than the limit may already be stored.
+			if ( $output ) {
+				unset( $schema['maxItems'] );
+			}
+			foreach ( $field['children'] as $id => $child ) {
+				$schema['items']['properties'][ $id ] = self::value_schema( $child, $output );
+			}
+		}
+
+		// An empty select or number, among others, is outside its own schema.
+		$default = Values::defaults( array( $field ) )[0];
+		if ( is_wp_error( rest_validate_value_from_schema( $default, $schema, $field['id'] ) ) ) {
+			$schema = array( 'anyOf' => array( $schema, self::only_schema( $default ) ) );
+		}
+
+		$description = trim( $field['label'] . '. ' . $field['help'], '. ' );
+		if ( '' !== $description ) {
+			$schema['description'] = $description;
+		}
+
+		return $schema;
+	}
+
+	/**
+	 * Schema that accepts one value.
+	 *
+	 * @param mixed $value Value.
+	 * @return array
+	 */
+	private static function only_schema( $value ): array {
+		if ( null === $value ) {
+			return array( 'type' => 'null' );
+		}
+
+		$types = array(
+			'boolean' => 'boolean',
+			'integer' => 'integer',
+			'double'  => 'number',
+			'string'  => 'string',
+		);
+		$type  = $types[ gettype( $value ) ] ?? ( is_array( $value ) && wp_is_numeric_array( $value ) ? 'array' : 'object' );
+
+		return array(
+			'type' => $type,
+			'enum' => array( $value ),
+		);
+	}
+
+	/**
+	 * Schema of an object with these properties and no others.
+	 *
+	 * @param array $properties Property schemas.
+	 * @return array
+	 */
+	private static function object_schema( array $properties ): array {
+		return array(
+			'type'                 => 'object',
+			'properties'           => $properties,
+			'additionalProperties' => false,
+		);
+	}
+
+	/**
+	 * The definitions whose values may be returned.
+	 *
+	 * @param array $visible Definitions from Fields::visible().
+	 * @return array
+	 */
+	private static function readable( array $visible ): array {
+		return array_filter(
+			$visible,
+			function ( array $field ) {
+				return ! $field['secret'];
+			}
+		);
+	}
+
+	/**
+	 * Ids of the fields, and repeater children, that have no schema.
+	 *
+	 * @param array $fields   Definitions.
+	 * @param array $excluded Ids the developer excluded, which need no notice.
+	 * @return string[]
+	 */
+	private static function untyped( array $fields, array $excluded ): array {
+		$ids = array();
+		foreach ( $fields as $id => $field ) {
+			if ( in_array( $field['id'], $excluded, true ) || array_intersect( $field['ancestors'], $excluded ) ) {
+				continue;
+			}
+			if ( ! $field['known'] ) {
+				$ids[] = (string) $id;
+			}
+			$ids = array_merge( $ids, self::untyped( $field['children'], array() ) );
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * A name part: lowercase letters and digits, separated by single dashes.
+	 *
+	 * @param string $text Text.
+	 * @return string
+	 */
+	private static function slugify( string $text ): string {
+		return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( $text ) ), '-' );
+	}
+
+	/**
+	 * Tell the developer about a config problem.
+	 *
+	 * @param string $message What is wrong.
+	 */
+	private static function report( string $message ): void {
+		_doing_it_wrong( 'wp_sockets_register_page', esc_html( $message ), '0.1.0' );
+	}
+}

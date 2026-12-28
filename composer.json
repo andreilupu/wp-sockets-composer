@@ -35,7 +35,8 @@
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/baseline.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/fields.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/values.php",
-            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/settings.php"
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/settings.php",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-read.php"
         ]
     },
     "config": {

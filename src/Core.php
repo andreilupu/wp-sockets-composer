@@ -77,6 +77,7 @@ class Core {
 		// Saves are sanitized only while the settings endpoint handles them.
 		add_filter( 'rest_request_before_callbacks', array( Settings::class, 'open_request' ), 10, 3 );
 		add_filter( 'rest_request_after_callbacks', array( Settings::class, 'close_request' ), 10, 3 );
+		Abilities::init();
 	}
 
 	/**
@@ -98,6 +99,7 @@ class Core {
 			return;
 		}
 		$this->pages[ $slug ] = $config;
+		Abilities::report_late( (string) $slug, $config );
 	}
 
 	/**
