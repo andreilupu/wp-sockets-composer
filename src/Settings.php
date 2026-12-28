@@ -81,9 +81,10 @@ class Settings {
 	 * @param string $option_name Option name.
 	 * @param array  $config      Page config.
 	 * @param mixed  $incoming    Value being saved.
+	 * @param array  $sharing     Configs of further pages that store their values in the same option.
 	 * @return mixed The incoming value outside a settings request, else an array.
 	 */
-	public static function sanitize_option( string $option_name, array $config, $incoming ) {
+	public static function sanitize_option( string $option_name, array $config, $incoming, array $sharing = array() ) {
 		if ( ! self::$requests ) {
 			return $incoming;
 		}
@@ -100,7 +101,13 @@ class Settings {
 			return $value;
 		}
 
-		foreach ( array_intersect_key( Fields::from_page( $config ), $incoming ) as $id => $field ) {
+		$fields = Fields::from_page( $config );
+		foreach ( $sharing as $other ) {
+			// A field id declared by several pages: the first page registered wins.
+			$fields += Fields::from_page( $other );
+		}
+
+		foreach ( array_intersect_key( $fields, $incoming ) as $id => $field ) {
 			$next = $incoming[ $id ];
 
 			if ( ! $field['known'] ) {
@@ -117,9 +124,8 @@ class Settings {
 				continue;
 			}
 
-			$next = Values::sanitize( $field, $next );
-			// A custom sanitizer returns the stored shape, which the schema does not describe.
-			if ( ! self::has_custom_sanitizer( $field ) && is_wp_error( Values::validate( $field, $next ) ) ) {
+			$next = self::storable( $field, $next );
+			if ( is_wp_error( $next ) ) {
 				continue;
 			}
 
@@ -162,18 +168,40 @@ class Settings {
 	}
 
 	/**
-	 * Whether a field, or anything nested in it, has its own sanitizer.
+	 * Sanitize a valid value into the form to store, checking the result.
+	 * Repeater rows are walked here so that each leaf is judged on its own.
 	 *
 	 * @param array $field Field definition.
-	 * @return bool
+	 * @param mixed $value Value that passed validation.
+	 * @return mixed An error if the value, or anything in its rows, cannot be stored.
 	 */
-	private static function has_custom_sanitizer( array $field ): bool {
-		foreach ( $field['children'] as $child ) {
-			if ( self::has_custom_sanitizer( $child ) ) {
-				return true;
+	private static function storable( array $field, $value ) {
+		$custom = null !== $field['sanitize_callback'];
+
+		if ( 'repeater' === $field['kind'] && ! $custom && is_array( $value ) ) {
+			foreach ( $value as $index => $row ) {
+				foreach ( array_intersect_key( $field['children'], $row ) as $id => $child ) {
+					$next = self::storable( $child, $row[ $id ] );
+					// Rows are replaced whole, so one rejected value rejects them all.
+					if ( is_wp_error( $next ) ) {
+						return $next;
+					}
+					$value[ $index ][ $id ] = $next;
+				}
 			}
+
+			return $value;
 		}
 
-		return null !== $field['sanitize_callback'];
+		$next = Values::sanitize( $field, $value );
+
+		// A custom sanitizer returns the stored shape, which the schema does not describe.
+		if ( $custom ) {
+			return null === $next ? new \WP_Error( 'wp_sockets_invalid_value' ) : $next;
+		}
+
+		$valid = Values::validate( $field, $next );
+
+		return is_wp_error( $valid ) ? $valid : $next;
 	}
 }

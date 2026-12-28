@@ -113,12 +113,14 @@ class Core {
 	 * Register settings for the admin pages.
 	 */
 	public function register_settings() {
-		$pages = $this->get_pages();
-
-		foreach ( $pages as $page_slug => $config ) {
+		$options = array();
+		foreach ( $this->get_pages() as $page_slug => $config ) {
 			// If the page has a specific setting ID, use it. Otherwise use the page slug.
-			$option_name = $config['id'] ?? $page_slug;
+			$options[ $config['id'] ?? $page_slug ][] = $config;
+		}
 
+		// Once per option: a second sanitizer would drop the fields of the other pages sharing it.
+		foreach ( $options as $option_name => $configs ) {
 			register_setting(
 				'general', // Group? Or maybe a custom group? 'general' makes it available in options.
 				$option_name,
@@ -132,8 +134,8 @@ class Core {
 					),
 					'default'           => array(),
 					// The REST schema stays permissive: fields are checked one by one here.
-					'sanitize_callback' => function ( $incoming ) use ( $option_name, $config ) {
-						return Settings::sanitize_option( $option_name, $config, $incoming );
+					'sanitize_callback' => function ( $incoming ) use ( $option_name, $configs ) {
+						return Settings::sanitize_option( $option_name, $configs[0], $incoming, array_slice( $configs, 1 ) );
 					},
 				)
 			);
