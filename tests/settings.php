@@ -25,7 +25,7 @@ check( 'string boolean cast', true === $o['enabled'] );
 check( 'a key no socket declares is stored as received', 'x' === ( $o['evil'] ?? null ) );
 check( 'legacy stored key kept', 'keep me' === $o['legacy_key'] );
 check( 'schema-less custom type stored as received', array( 'any' => 'thing' ) === $o['blob'] );
-check( 'bad repeater rows and keys dropped', array( array( 'name' => 'n', 'qty' => 2 ) ) === $o['rows'] );
+check( 'what is not a row is dropped, a row key no child declares is kept', array( array( 'name' => 'n', 'qty' => 2, 'junk' => 1 ) ) === $o['rows'] );
 fx_seed( 'fx_basic_settings', 'corrupted string' );
 $res = fx_save( 'fx_basic_settings', array( 'title' => 'Fresh' ) );
 check( 'non-array stored option treated as empty', 200 === $res->get_status() && array( 'title' => 'Fresh' ) === get_option( 'fx_basic_settings' ) );
@@ -109,7 +109,7 @@ fx_save(
 	)
 );
 // The first write of an option runs the sanitizer twice.
-check( 'custom shapes survive the first write, nested rows cleaned', array( 'flag' => 'yes', 'outer' => array( array( 'inner' => array( array( 'flag' => 'no' ) ) ) ) ) === get_option( 'fx_shapes' ) );
+check( 'custom shapes survive the first write, nested rows cleaned but their keys kept', array( 'flag' => 'yes', 'outer' => array( array( 'x' => 1, 'inner' => array( array( 'flag' => 'no', 'x' => 1 ) ) ) ) ) === get_option( 'fx_shapes' ) );
 delete_option( 'fx_form' );
 delete_option( 'fx_shapes' );
 // Only a save through the settings endpoint is sanitized.
@@ -340,7 +340,7 @@ foreach ( array( "if (a<b && c>d) { x = '<div>'; }", "url('a%20b.png')" ) as $co
 	check( "a textarea keeps {$code}", get_option( 'fx_basic_settings' )['notes'] === $code );
 }
 
-// Containers the package does not model: a tab without a type, and a custom type that renders its children.
+// A tab needs no type. A custom type may render its children, which the package cannot know.
 $inside = array(
 	array(
 		'id'   => 'amount',
@@ -351,15 +351,30 @@ $inside = array(
 		'type' => 'text',
 	),
 );
-foreach ( array( 'a tab without a type' => array(), 'a custom container' => array( 'type' => 'fx_box' ) ) as $what => $extra ) {
-	$register( 'fx_tabs', array( $extra + array( 'id' => 'tab', 'children' => $inside ) ) );
-	fx_seed( 'fx_tabs', array( 'amount' => 1, 'words' => 'old' ) );
-	fx_save( 'fx_tabs', array( 'amount' => '7', 'words' => 'new' ) );
-	check( "{$what} saves its children", array( 'amount' => 7, 'words' => 'new' ) === get_option( 'fx_tabs' ) );
-	fx_save( 'fx_tabs', array( 'amount' => 'many' ) );
-	check( "{$what} has its children checked", 7 === get_option( 'fx_tabs' )['amount'] );
-}
+$register( 'fx_tabs', array( array( 'id' => 'tab', 'children' => $inside ) ) );
+fx_seed( 'fx_tabs', array( 'amount' => 1, 'words' => 'old' ) );
+fx_save( 'fx_tabs', array( 'amount' => '7', 'words' => 'new' ) );
+check( 'a tab without a type saves its children', array( 'amount' => 7, 'words' => 'new' ) === get_option( 'fx_tabs' ) );
+fx_save( 'fx_tabs', array( 'amount' => 'many' ) );
+check( 'a tab without a type has its children checked', 7 === get_option( 'fx_tabs' )['amount'] );
+$register( 'fx_boxes', array( array( 'id' => 'tab', 'type' => 'fx_box', 'children' => $inside ) ) );
+fx_seed( 'fx_boxes', array( 'amount' => 1, 'words' => 'old' ) );
+fx_save( 'fx_boxes', array( 'amount' => '7', 'words' => 'new' ) );
+check( 'what the children of a custom type write is stored as received', array( 'amount' => '7', 'words' => 'new' ) === get_option( 'fx_boxes' ) );
+// A custom list describes its rows with children. A page field may have the id of one.
+$register(
+	'fx_lists',
+	array(
+		array( 'id' => 'list', 'type' => 'fx_list', 'children' => array( array( 'id' => 'words', 'type' => 'number' ) ) ),
+		$inside[1],
+	)
+);
+fx_seed( 'fx_lists', array( 'words' => 'large' ) );
+fx_save( 'fx_lists', array( 'words' => 'huge' ) );
+check( 'a custom child does not type a page field of the same id', array( 'words' => 'huge' ) === get_option( 'fx_lists' ) );
 delete_option( 'fx_tabs' );
+delete_option( 'fx_boxes' );
+delete_option( 'fx_lists' );
 
 // The callback of a custom type without a schema runs. An error may carry no message.
 $loose = array(

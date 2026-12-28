@@ -565,7 +565,7 @@ class Abilities {
 		$listed   = Fields::exclusions( $config );
 		$excluded = isset( $fields[ $id ] )
 			? Fields::is_excluded( $fields[ $id ], $listed )
-			// A container or a repeater's child, unless the entry names nothing at all.
+			// A container or a field's child, unless the entry names nothing at all.
 			: in_array( $id, $listed, true ) && ! in_array( $id, Fields::unknown_exclusions( $config ), true );
 
 		if ( $excluded ) {
@@ -626,9 +626,9 @@ class Abilities {
 				self::report( sprintf( 'Page "%s": "exclude_from_abilities" names no such field: %s.', $slug, implode( ', ', $typos ) ) );
 			}
 
-			$repeaters = Fields::excluded_by_child( $config, $fields );
-			if ( $repeaters ) {
-				self::report( sprintf( 'Page "%s": "exclude_from_abilities" names a child of a repeater, so the whole repeater was excluded: %s.', $slug, implode( ', ', $repeaters ) ) );
+			$parents = Fields::excluded_by_child( $config, $fields );
+			if ( $parents ) {
+				self::report( sprintf( 'Page "%s": "exclude_from_abilities" names a child of a repeater or custom field, so the whole field was excluded: %s.', $slug, implode( ', ', $parents ) ) );
 			}
 		}
 
@@ -899,20 +899,18 @@ class Abilities {
 	 *
 	 * @param array    $fields   Definitions.
 	 * @param string[] $excluded Ids the developer excluded, which need no notice.
-	 * @param bool     $in_row   Whether these are children of a repeater.
 	 * @return string[]
 	 */
-	private static function untyped( array $fields, array $excluded, bool $in_row = false ): array {
+	private static function untyped( array $fields, array $excluded ): array {
 		$ids = array();
 		foreach ( $fields as $id => $field ) {
 			if ( Fields::is_excluded( $field, $excluded ) ) {
 				continue;
 			}
-			// A custom container most likely stores nothing itself. In a row it still hides the repeater.
-			if ( ! $field['known'] && ( $in_row || ! $field['nests'] ) ) {
+			if ( ! $field['known'] ) {
 				$ids[] = (string) $id;
 			}
-			$ids = array_merge( $ids, self::untyped( $field['children'], $excluded, true ) );
+			$ids = array_merge( $ids, self::untyped( $field['children'], $excluded ) );
 		}
 
 		return $ids;

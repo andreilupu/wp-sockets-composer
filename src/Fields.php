@@ -108,7 +108,7 @@ class Fields {
 
 	/**
 	 * Whether a field is excluded: itself, through a container, or through a child at any depth.
-	 * Rows are read and replaced whole, so a repeater cannot hide one child.
+	 * A repeater or custom value is read and replaced whole, so it cannot hide one child.
 	 *
 	 * @param array    $field    Field definition.
 	 * @param string[] $excluded Ids from exclusions().
@@ -119,7 +119,7 @@ class Fields {
 	}
 
 	/**
-	 * Ids of the repeaters that are excluded only because a child was named.
+	 * Ids of the fields that are excluded only because a child was named.
 	 *
 	 * @param array $config Page config.
 	 * @param array $fields Definitions from from_page().
@@ -149,7 +149,7 @@ class Fields {
 	}
 
 	/**
-	 * Whether a repeater has an excluded child, at any depth.
+	 * Whether a repeater or custom field has an excluded child, at any depth.
 	 *
 	 * @param array    $field    Field definition.
 	 * @param string[] $excluded Ids from exclusions().
@@ -162,7 +162,7 @@ class Fields {
 			}
 		}
 
-		return false;
+		return (bool) array_intersect( $field['inner_ids'], $excluded );
 	}
 
 	/**
@@ -183,7 +183,7 @@ class Fields {
 	}
 
 	/**
-	 * Excluded ids that match no field, no container and no repeater child.
+	 * Excluded ids that match no field, no container and no child.
 	 *
 	 * @param array $config Page config.
 	 * @return string[]
@@ -208,8 +208,8 @@ class Fields {
 
 	/**
 	 * Collect the fields and container ids of one level of sockets.
-	 * Any socket with children contains them, whatever its type: a tab needs no type, and a
-	 * custom type may render its children. Only a repeater keeps them to itself.
+	 * A group, a dataform and a tab without a type contain fields of the page. The children of
+	 * any other type are its own business: they may describe the rows it stores.
 	 *
 	 * @param mixed    $sockets    Socket list.
 	 * @param array    $around     What the sockets are in. Keys: ancestors (ids of the containers),
@@ -230,45 +230,44 @@ class Fields {
 
 			$id     = (string) ( $socket['id'] ?? '' );
 			$type   = (string) ( $socket['type'] ?? '' );
-			$nests  = 'repeater' !== $type && is_array( $socket['children'] ?? null );
-			$layout = in_array( $type, self::CONTAINERS, true ) || ( '' === $type && $nests );
+			$layout = in_array( $type, self::CONTAINERS, true ) || ( '' === $type && is_array( $socket['children'] ?? null ) );
 
-			// A custom container may store a value of its own too, so it is also a field.
-			if ( ! $layout ) {
-				if ( isset( $fields[ $id ] ) ) {
-					_doing_it_wrong(
-						'wp_sockets_register_page',
-						sprintf( 'Duplicate socket id "%s": only the first is used.', esc_html( $id ) ),
-						'0.1.0'
-					);
-				} elseif ( '' !== $id ) {
-					$fields[ $id ] = self::definition( $id, $type, $socket, $around, $nests );
-				} elseif ( ! $nests ) {
-					_doing_it_wrong( 'wp_sockets_register_page', 'A socket without an id was skipped.', '0.1.0' );
+			// A container needs no id: it stores nothing.
+			if ( $layout ) {
+				$ancestors = $around['ancestors'];
+				if ( '' !== $id ) {
+					$ancestors[]  = $id;
+					$containers[] = $id;
 				}
-			}
-
-			if ( ! $layout && ! $nests ) {
+				self::walk(
+					$socket['children'] ?? array(),
+					array(
+						'ancestors' => $ancestors,
+						'group'     => (string) ( $socket['label'] ?? '' ),
+						'dataform'  => 'dataform' === $type || ( 'group' === $type && $around['dataform'] ),
+						'secret'    => ! empty( $socket['secret'] ?? $around['secret'] ),
+					),
+					$fields,
+					$containers
+				);
 				continue;
 			}
 
-			$ancestors = $around['ancestors'];
-			if ( '' !== $id ) {
-				$ancestors[]  = $id;
-				$containers[] = $id;
+			if ( '' === $id ) {
+				_doing_it_wrong( 'wp_sockets_register_page', 'A socket without an id was skipped.', '0.1.0' );
+				continue;
 			}
-			self::walk(
-				$socket['children'] ?? array(),
-				array(
-					'ancestors' => $ancestors,
-					'group'     => (string) ( $socket['label'] ?? '' ),
-					// Anything but a group renders its children itself, without the dataform.
-					'dataform'  => 'dataform' === $type || ( 'group' === $type && $around['dataform'] ),
-					'secret'    => ! empty( $socket['secret'] ?? $around['secret'] ),
-				),
-				$fields,
-				$containers
-			);
+
+			if ( isset( $fields[ $id ] ) ) {
+				_doing_it_wrong(
+					'wp_sockets_register_page',
+					sprintf( 'Duplicate socket id "%s": only the first is used.', esc_html( $id ) ),
+					'0.1.0'
+				);
+				continue;
+			}
+
+			$fields[ $id ] = self::definition( $id, $type, $socket, $around );
 		}
 	}
 
@@ -279,13 +278,16 @@ class Fields {
 	 * @param string $type   Socket type.
 	 * @param array  $socket Socket config.
 	 * @param array  $around What the socket is in: see walk().
-	 * @param bool   $nests  Whether the socket also contains other fields.
 	 * @return array
 	 */
-	private static function definition( string $id, string $type, array $socket, array $around, bool $nests ): array {
+	private static function definition( string $id, string $type, array $socket, array $around ): array {
 		$known    = true;
 		$rules    = array();
 		$children = array();
+		$inner    = array(
+			'ids'    => array(),
+			'secret' => false,
+		);
 		$behaves  = $around['dataform'] ? self::DATAFORM_TYPES[ $type ] ?? $type : $type;
 		// The built-in a field behaves as. A dataform type may share its name with a custom one.
 		$kind = str_replace( 'dataform:', '', $behaves );
@@ -348,11 +350,12 @@ class Fields {
 				$known  = isset( $socket['schema'] ) && is_array( $socket['schema'] );
 				$schema = $known ? $socket['schema'] : array();
 				$empty  = self::empty_value( $schema['type'] ?? null );
+				$inner  = self::look_inside( $socket['children'] ?? array() );
 		}
 
-		// Rows are replaced whole, so one secret anywhere in them makes the repeater write-only.
+		// The value is read and replaced whole, so one secret anywhere in it makes the field write-only.
 		// A password is secret unless its socket says otherwise.
-		$secret = ! empty( $socket['secret'] ?? ( $around['secret'] || ( 'password' === $type && $around['dataform'] ) ) ) || in_array( true, array_column( $children, 'secret' ), true );
+		$secret = ! empty( $socket['secret'] ?? ( $around['secret'] || ( 'password' === $type && $around['dataform'] ) ) ) || $inner['secret'] || in_array( true, array_column( $children, 'secret' ), true );
 
 		$sanitize = $socket['sanitize_callback'] ?? null;
 		$prepare  = $socket['prepare_callback'] ?? null;
@@ -365,15 +368,48 @@ class Fields {
 			'help'              => (string) ( $socket['description'] ?? $socket['help'] ?? '' ),
 			'group'             => $around['group'],
 			'ancestors'         => $around['ancestors'],
-			'nests'             => $nests,
 			'default'           => array_key_exists( 'default', $socket ) ? $socket['default'] : $empty,
 			'secret'            => $secret,
 			'known'             => $known,
 			'schema'            => $schema,
 			'rules'             => $rules,
 			'children'          => $children,
+			'inner_ids'         => $inner['ids'],
 			'sanitize_callback' => is_callable( $sanitize ) ? $sanitize : null,
 			'prepare_callback'  => is_callable( $prepare ) ? $prepare : null,
+		);
+	}
+
+	/**
+	 * The ids in a custom type's children, at any depth, and whether one of them is secret.
+	 * What the children mean is unknown, so they get no definitions and no notices.
+	 *
+	 * @param mixed $sockets  Children.
+	 * @param bool  $dataform Whether a dataform renders them.
+	 * @return array Keys: ids (strings), secret (bool).
+	 */
+	private static function look_inside( $sockets, bool $dataform = false ): array {
+		$ids    = array();
+		$secret = false;
+
+		foreach ( is_array( $sockets ) ? $sockets : array() as $socket ) {
+			if ( ! is_array( $socket ) ) {
+				continue;
+			}
+
+			$type = $socket['type'] ?? '';
+			if ( isset( $socket['id'] ) && is_scalar( $socket['id'] ) ) {
+				$ids[] = (string) $socket['id'];
+			}
+
+			$inner  = self::look_inside( $socket['children'] ?? array(), 'dataform' === $type || ( 'group' === $type && $dataform ) );
+			$ids    = array_merge( $ids, $inner['ids'] );
+			$secret = $secret || $inner['secret'] || ! empty( $socket['secret'] ?? ( $dataform && 'password' === $type ) );
+		}
+
+		return array(
+			'ids'    => $ids,
+			'secret' => $secret,
 		);
 	}
 

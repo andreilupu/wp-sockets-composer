@@ -98,11 +98,11 @@ wp_sockets_register_page( 'my-plugin-settings', [
   - `prefix`: put before each ability's name, for several pages in one namespace.
   - `only`: which to register, out of `describe`, `get`, `update`, `undo`, `reset`.
   - `public`: `false` registers them without the `public` flag, which tells clients such as MCP servers that an ability is meant for them (WordPress 7.1 and later; 7.0 ignores it). Default `true`. It is a hint, not access control, and the abilities stay available over REST.
-- `exclude_from_abilities`: ids of fields, including those nested in a group, dataform or other container, and of the containers themselves (everything inside is excluded). A repeater's child cannot be excluded on its own: naming one excludes the whole repeater, and any page field with the same id. Ids are compared as strings, so `123` and `'123'` are the same.
+- `exclude_from_abilities`: ids of fields, including those nested in a group, dataform or tab, and of these containers themselves (everything inside is excluded). A child of a repeater or of a custom type cannot be excluded on its own: naming one excludes the whole field it belongs to, and any page field with the same id. Ids are compared as strings, so `123` and `'123'` are the same.
 
 Set `namespace` explicitly. Ability names are public once your plugin ships, and the default changes if the option id does.
 
-If one of a page's names is already registered, none of that page's abilities are registered. Register pages on `init`: a page registered after abilities have initialised gets none. Both cases are reported with `_doing_it_wrong()`, as are entries of `exclude_from_abilities` that name nothing, and repeaters excluded because a child was named.
+If one of a page's names is already registered, none of that page's abilities are registered. Register pages on `init`: a page registered after abilities have initialised gets none. Both cases are reported with `_doing_it_wrong()`, as are entries of `exclude_from_abilities` that name nothing, and fields excluded because a child was named.
 
 ### The five abilities
 
@@ -129,7 +129,7 @@ Only fields the package can give a type:
 
 Any other type needs a `schema`, or it is left out. A repeater with a child of such a type is left out as a whole.
 
-A socket of any type but `repeater` that has `children` counts as a container: a tab without a `type`, or a custom type that renders its children. The fields inside are seen like any others.
+The fields inside a `group`, a `dataform` or a tab without a `type` are seen like any others. The `children` of a custom type are not exposed on their own: see [EXTENSIBILITY.md](EXTENSIBILITY.md).
 
 A `number` or `integer` can always be set to `null`, and a `select` or `radio` to `''`, whatever the default: that is how a field is cleared.
 
@@ -137,7 +137,7 @@ A `number` or `integer` can always be set to `null`, and a `select` or `radio` t
 
 | Key | Use |
 |---|---|
-| `secret` | `true` makes the field write-only through abilities: they can change it, never read it. The settings REST endpoint (`/wp/v2/settings`) still returns the value to users with `manage_options`. A repeater with a secret child is write-only as a whole. On a container it applies to every field inside that does not set its own. A `password` field of a `dataform` is secret by default: set `false` to make it readable. |
+| `secret` | `true` makes the field write-only through abilities: they can change it, never read it. The settings REST endpoint (`/wp/v2/settings`) still returns the value to users with `manage_options`. A repeater or custom type with a secret child is write-only as a whole. On a container it applies to every field inside that does not set its own. A `password` field of a `dataform` is secret by default: set `false` to make it readable. |
 | `schema` | JSON Schema of a custom type's value. See [EXTENSIBILITY.md](EXTENSIBILITY.md). |
 | `sanitize_callback` | Replaces the built-in sanitizer, on ability writes and settings-screen saves. Receives the value in schema form and returns the form to store; return `null` or a `WP_Error` to reject it. A repeater's own callback must return rows that match its schema; another stored shape is possible for each child, or for a field that is not a repeater. A repeater's own callback handles the whole value: its children's callbacks are then not called. |
 | `prepare_callback` | Turns the stored value back into schema form, for a `sanitize_callback` that stores another shape. |
@@ -166,7 +166,7 @@ Errors have stable codes: `wp_sockets_abilities_disabled`, `wp_sockets_field_exc
 
 Every page, with or without abilities, has its saves validated field by field. A field with an invalid value keeps its stored value and the save still succeeds. Values are cast to the field's type, and text is stored as typed. A socket's `sanitize_callback` runs, and a value it rejects also keeps the stored one. The callbacks of a repeater's children run too, unless the repeater has its own `sanitize_callback`, which then handles the whole value.
 
-A field of a custom type without a `schema` is not validated: it is stored as received, or as its `sanitize_callback` returns it. A key that no socket declares is stored as received, and stored keys that were not sent are kept. Unknown keys inside repeater rows are dropped.
+A field of a custom type without a `schema` is not validated: it is stored as received, or as its `sanitize_callback` returns it. A key that no socket declares is stored as received, and stored keys that were not sent are kept. The same goes for a key in a repeater row that no child declares; what is not a row is dropped. Abilities do not return such row keys and refuse to write them, and a write that replaces the repeater removes them.
 
 This applies only to saves through the settings REST endpoint (`/wp/v2/settings`). Your plugin's own `update_option()` calls are stored as given, except when made from a hook during such a save.
 
@@ -179,7 +179,8 @@ Earlier versions stored what the settings screen sent, unchecked. These changes 
 - **Stored types change on the next save from the screen.** A `number` stored as `"7"` becomes `7`, a cleared one `null`; a `checkbox` stored as `"1"` becomes `true`; a `select` value takes the type of the choice it matches, so `"2"` becomes `2` if the choice is an integer. Check strict comparisons such as `'1' === $options['enabled']` in your code, or keep the old form with a `sanitize_callback`.
 - **Invalid values are no longer stored.** The field keeps its stored value.
 - **Text is still stored as typed**, HTML and code included.
-- **Keys that no socket declares are still kept.**
+- **Some `dataform` values are cleaned.** `email` and `url` values go through `sanitize_email()` and `esc_url_raw()`; `color`, `date` and `datetime` through `sanitize_text_field()`.
+- **Keys that no socket declares are still kept**, in repeater rows too.
 - **The settings group is `wp_sockets`, no longer `general`.** Saving Settings > General used to empty the options of WP Sockets pages. If your code passes the group to `settings_fields()` or `unregister_setting()`, change it.
 
 ## Running the tests

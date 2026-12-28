@@ -117,12 +117,12 @@ class Settings {
 				}
 
 				$next = Values::cast( $field, $next );
-				if ( is_wp_error( Values::validate( $field, $next ) ) ) {
+				if ( is_wp_error( Values::validate( $field, $next, true ) ) ) {
 					continue;
 				}
 			}
 
-			$next = self::storable( $field, $next );
+			$next = self::storable( $field, $next, true );
 			if ( is_wp_error( $next ) ) {
 				continue;
 			}
@@ -130,7 +130,8 @@ class Settings {
 			$value[ $id ] = $next;
 		}
 
-		// A key no socket declares may be written by a custom socket's script: it is kept as received.
+		// A key no socket declares may be written by a custom socket's script: it is kept as received,
+		// here and in rows.
 		$value = array_replace( $value, array_diff_key( $incoming, $fields ) );
 
 		self::$results[ $option_name ] = $value;
@@ -139,7 +140,7 @@ class Settings {
 	}
 
 	/**
-	 * Drop what is not a row, and row keys that are not children, at any depth.
+	 * Drop what is not a row, at any depth.
 	 * Anything that is not a list is returned as given, for validation to reject.
 	 *
 	 * @param array $children Child definitions.
@@ -156,8 +157,7 @@ class Settings {
 			if ( ! is_array( $row ) ) {
 				continue;
 			}
-			$row = array_intersect_key( $row, $children );
-			foreach ( $row as $id => $value ) {
+			foreach ( array_intersect_key( $row, $children ) as $id => $value ) {
 				if ( 'repeater' === $children[ $id ]['kind'] ) {
 					$row[ $id ] = self::clean_rows( $children[ $id ]['children'], $value );
 				}
@@ -174,19 +174,20 @@ class Settings {
 	 * Repeater rows are walked here so that each leaf is judged on its own.
 	 * Only a leaf with its own sanitizer goes unchecked: its stored shape is its author's.
 	 *
-	 * @param array $field Field definition.
-	 * @param mixed $value Value that passed validation.
+	 * @param array $field      Field definition.
+	 * @param mixed $value      Value that passed validation.
+	 * @param bool  $extra_keys Whether rows may have keys that no child declares.
 	 * @return mixed If the value, or anything in its rows, cannot be stored: a
 	 *               wp_sockets_invalid_value error naming this field, whatever a sanitizer returned.
 	 */
-	public static function storable( array $field, $value ) {
+	public static function storable( array $field, $value, bool $extra_keys = false ) {
 		$custom   = null !== $field['sanitize_callback'];
 		$repeater = 'repeater' === $field['kind'];
 
 		if ( $repeater && ! $custom && is_array( $value ) ) {
 			foreach ( $value as $index => $row ) {
 				foreach ( array_intersect_key( $field['children'], $row ) as $id => $child ) {
-					$next = self::storable( $child, $row[ $id ] );
+					$next = self::storable( $child, $row[ $id ], $extra_keys );
 					// Rows are replaced whole, so one rejected value rejects them all.
 					if ( is_wp_error( $next ) ) {
 						return Values::invalid( $field, sprintf( 'Row %d: %s', $index + 1, $next->get_error_data()['reason'] ) );
@@ -211,7 +212,7 @@ class Settings {
 			return $next;
 		}
 
-		$valid = Values::validate( $field, $next );
+		$valid = Values::validate( $field, $next, $extra_keys );
 
 		return is_wp_error( $valid ) ? $valid : $next;
 	}

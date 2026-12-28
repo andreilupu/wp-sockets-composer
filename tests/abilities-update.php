@@ -141,6 +141,8 @@ $e = $up->execute( array( 'values' => array( 'rows' => array( 'x' ) ) ) );
 check( 'malformed repeater row refused', fx_code( $e, 'wp_sockets_invalid_value', 'ability_invalid_input' ) );
 $e = $up->execute( array( 'values' => array( 'rows' => array( array( 'name' => 'a', 'extra' => 1 ) ) ) ) );
 check( 'unknown row key refused, not dropped', fx_code( $e, 'wp_sockets_invalid_value', 'ability_invalid_input' ) );
+$e = Abilities::apply( 'fx-basic', array( 'rows' => array( array( 'name' => 'a', 'extra' => 1 ) ) ), 'update' );
+check( 'the package refuses it too, not only core', fx_code( $e, 'wp_sockets_invalid_value' ) && 'rows' === $e->get_error_data()['field'] );
 
 fx_seed( 'fx_basic_settings', 'corrupted' );
 $r = $up->execute( array( 'values' => array( 'title' => ' <b>Clean</b> ' ) ) );

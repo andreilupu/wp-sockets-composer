@@ -47,6 +47,13 @@ $page( 'fx-form', true, array( array( 'id' => 'form', 'type' => 'dataform', 'chi
 $page( 'fx-form-shut', true, array( array( 'id' => 'form', 'type' => 'dataform', 'children' => $form ), $text( 'open' ) ), array( 'form' ) );
 $page( 'fx-typo', array( 'only' => array( 'get', 'delete' ), 'public' => false ), array( $text( 'a' ), array( 'id' => 'shape', 'type' => 'fx_custom' ), array( 'id' => 'box', 'type' => 'fx_box', 'children' => array( $text( 'boxed' ) ) ) ) );
 $page( 'fx-creds', true, array( $text( 'a' ), array( 'id' => 'creds', 'type' => 'repeater', 'children' => array( $text( 'token' ) ) ) ), array( 'token' ) );
+// A custom list whose row children share ids with page fields declared after it.
+$list = function ( $id, $children, $extra = array() ) {
+	return $extra + array( 'id' => $id, 'type' => 'fx_list', 'children' => $children );
+};
+$rows = array( 'schema' => array( 'type' => 'array', 'items' => array( 'type' => 'object' ) ) );
+$page( 'fx-list', true, array( $list( 'items', array( $text( 'api_key' ), $text( 'inside' ), array( 'id' => 'size', 'type' => 'number' ) ) ), $text( 'api_key' ) + array( 'secret' => true ), array( 'id' => 'shut', 'type' => 'group', 'children' => array( $text( 'inside' ) ) ), $text( 'size' ) ), array( 'shut' ) );
+$page( 'fx-keys', true, array( $list( 'named', array( $text( 'token' ) ), $rows ), $list( 'keyed', array( $text( 'pw' ) + array( 'secret' => true ) ), $rows ), $list( 'plain', array( $text( 'c' ) ), $rows ) ), array( 'token' ) );
 $page( 'fx-empty', array(), array( $text( 'a' ) ) );
 
 fx_reset();
@@ -76,7 +83,7 @@ $told = function ( ...$parts ) use ( &$reported ) {
 };
 check( 'a name clash is reported', $told( 'fx-clash', 'fx-basic-settings/describe-settings', 'already registered' ) );
 check( 'an unknown "only" entry is reported', $told( 'fx-typo', '"only"', 'delete' ) );
-check( 'a type without a schema is reported, a container is not', $told( 'fx-typo', '"schema"', ': shape.' ) );
+check( 'types without a schema are reported, with children or not', $told( 'fx-typo', '"schema"', ': shape, box.' ) );
 check( 'an exclusion that names nothing is reported', $told( 'fx-basic', 'no such field: no_such_field.' ) );
 check( 'a repeater excluded by its child is reported as such', $told( 'fx-creds', 'child', ': creds.' ) && ! $told( 'fx-creds', 'no such field' ) );
 $v = $get->execute( array() )['values'];
@@ -123,6 +130,21 @@ $deep = $by['nest']['children'][0] ?? array();
 check( 'describe recurses into nested repeaters', 'inner' === ( $deep['id'] ?? '' ) && 100 === ( $deep['max_rows'] ?? null ) && 'leaf' === ( $deep['children'][0]['id'] ?? '' ) );
 check( 'a child keeps its choices and limits', array( 'a', 'b' ) === ( $by['rows']['children'][0]['choices'] ?? null ) && 1 === ( $by['rows']['children'][1]['min'] ?? null ) );
 check( 'a secret repeater describes no children', false === ( $by['vault']['readable'] ?? null ) && ! isset( $by['vault']['children'] ) );
+
+// A custom list's children never stand in for page fields.
+fx_seed( 'fx-list', array( 'api_key' => 'KEY', 'inside' => 'HID', 'size' => 'large' ) );
+$r  = wp_get_ability( 'fx-list/get-settings' )->execute( array() );
+$by = array_column( wp_get_ability( 'fx-list/describe-settings' )->execute( array() )['fields'], null, 'id' );
+check( 'get returns neither the secret nor the excluded page field', ! is_wp_error( $r ) && array( 'size' => 'large' ) === $r['values'] );
+check( 'describe keeps the page fields as declared', array( 'api_key', 'size' ) === array_keys( $by ) && false === $by['api_key']['readable'] && 'text' === $by['size']['type'] );
+
+// A custom field with a schema is judged by its children too.
+fx_seed( 'fx-keys', array( 'named' => array( array( 'token' => 'TOK' ) ), 'keyed' => array( array( 'pw' => 'PW' ) ), 'plain' => array( array( 'c' => 'C' ) ) ) );
+$r  = wp_get_ability( 'fx-keys/get-settings' )->execute( array() );
+$by = array_column( wp_get_ability( 'fx-keys/describe-settings' )->execute( array() )['fields'], null, 'id' );
+check( 'get leaves out custom fields with a secret or an excluded child', ! is_wp_error( $r ) && array( 'plain' => array( array( 'c' => 'C' ) ) ) === $r['values'] );
+check( 'describe hides the one and marks the other secret', array( 'keyed', 'plain' ) === array_keys( $by ) && false === $by['keyed']['readable'] && true === $by['keyed']['has_value'] && true === $by['plain']['readable'] );
+check( 'the custom field excluded by its child is reported', $told( 'fx-keys', 'child', ': named.' ) && ! $told( 'fx-keys', 'no such field' ) );
 
 // The types only a dataform has.
 $sent = array();

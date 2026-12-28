@@ -52,18 +52,19 @@ class Values {
 	/**
 	 * Check a value already in schema form. The field's own default and its empty value always pass.
 	 *
-	 * @param array $field Field definition.
-	 * @param mixed $value Value.
+	 * @param array $field      Field definition.
+	 * @param mixed $value      Value.
+	 * @param bool  $extra_keys Whether repeater rows may have keys that no child declares.
 	 * @return true|\WP_Error
 	 */
-	public static function validate( array $field, $value ) {
+	public static function validate( array $field, $value, bool $extra_keys = false ) {
 		if ( ! $field['known'] || in_array( $value, self::always_valid( $field ), true ) ) {
 			return true;
 		}
 
 		if ( 'repeater' === $field['kind'] ) {
 			return is_array( $value ) && wp_is_numeric_array( $value )
-				? self::validate_rows( $field, $value )
+				? self::validate_rows( $field, $value, $extra_keys )
 				: self::invalid( $field, sprintf( '%s is not of type array.', $field['id'] ) );
 		}
 
@@ -415,17 +416,18 @@ class Values {
 	/**
 	 * Check a repeater's rows.
 	 *
-	 * @param array $field Field definition.
-	 * @param array $rows  Rows.
+	 * @param array $field      Field definition.
+	 * @param array $rows       Rows.
+	 * @param bool  $extra_keys Whether rows may have keys that no child declares.
 	 * @return true|\WP_Error
 	 */
-	private static function validate_rows( array $field, array $rows ) {
+	private static function validate_rows( array $field, array $rows, bool $extra_keys ) {
 		$unknown = array();
 		foreach ( $rows as $row ) {
 			if ( ! is_array( $row ) ) {
 				return self::invalid( $field, sprintf( 'Every row of %s must be an object.', $field['id'] ) );
 			}
-			$unknown[] = array_diff_key( $row, $field['children'] );
+			$unknown[] = $extra_keys ? array() : array_diff_key( $row, $field['children'] );
 		}
 
 		// The schema sees only the unknown keys: it checks the row limit and rejects them.
@@ -437,7 +439,7 @@ class Values {
 
 		foreach ( $rows as $index => $row ) {
 			foreach ( array_intersect_key( $field['children'], $row ) as $id => $child ) {
-				$result = self::validate( $child, $row[ $id ] );
+				$result = self::validate( $child, $row[ $id ], $extra_keys );
 				if ( is_wp_error( $result ) ) {
 					return self::invalid( $field, sprintf( 'Row %d: %s', $index + 1, $result->get_error_data()['reason'] ) );
 				}

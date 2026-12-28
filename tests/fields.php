@@ -204,37 +204,24 @@ check( 'only an entry that names nothing is unknown, integer or not', array( '34
 $listed['exclude_from_abilities'][] = 'creds';
 check( 'a repeater named itself is not reported', array( 'outer', 'boxed' ) === Fields::excluded_by_child( $listed, $l ) );
 
-// Containers the package does not model.
+// Only a layout type, or no type, makes a socket a container.
+$box   = function ( string $id, array $children, array $extra = array() ) {
+	return $extra + array(
+		'id'       => $id,
+		'type'     => 'fx_box',
+		'children' => $children,
+	);
+};
 $boxed = array(
-	'exclude_from_abilities' => array( 'shut' ),
-	'sockets'                => array(
+	'sockets' => array(
 		array(
 			'id'       => 'tab',
 			'label'    => 'Tab',
 			'children' => array( $name ),
 		),
 		array(
-			'type'     => 'fx_box',
-			'children' => array(
-				array(
-					'id'   => 'inner',
-					'type' => 'number',
-				),
-			),
-		),
-		array(
-			'id'       => 'shut',
-			'type'     => 'fx_box',
-			'children' => array(
-				array(
-					'id'   => 'hidden',
-					'type' => 'text',
-				),
-			),
-		),
-		array(
 			'id'       => 'safe',
-			'type'     => 'fx_box',
+			'type'     => 'group',
 			'secret'   => true,
 			'children' => array(
 				array(
@@ -248,22 +235,28 @@ $boxed = array(
 				),
 			),
 		),
-		$repeater(
-			'list',
-			array(
-				array(
-					'id'       => 'link',
-					'type'     => 'fx_box',
-					'children' => array( $name ),
-				),
-			)
-		),
+		$box( 'custom', array( array( 'id' => 'inner', 'type' => 'number' ) ) ),
+		$repeater( 'list', array( $box( 'link', array( $name ) ) ) ),
 	),
 );
 $x     = Fields::from_page( $boxed );
 check( 'a tab without a type is a container', ! isset( $x['tab'] ) && 'Tab' === ( $x['name']['group'] ?? null ) && array( 'tab' ) === $x['name']['ancestors'] );
-check( 'a custom container has its children typed, id or not', 'number' === ( $x['inner']['kind'] ?? null ) && 'text' === ( $x['hidden']['kind'] ?? null ) );
-check( 'excluding a custom container hides its children', ! isset( Fields::visible( $boxed, $x )['hidden'] ) && isset( Fields::visible( $boxed, $x )['inner'] ) );
 check( 'a secret container makes its children secret unless they opt out', true === ( $x['pin']['secret'] ?? null ) && false === ( $x['hint']['secret'] ?? null ) );
-check( 'a custom container in a row keeps its own key beside its children', array( 'link', 'name' ) === array_keys( $x['list']['children'] ) );
+check( 'a custom type is one field, and its children are not fields', isset( $x['custom'] ) && ! isset( $x['inner'] ) && array( 'link' ) === array_keys( $x['list']['children'] ) );
+
+// Its children still count for what abilities may see of it.
+$schema = array( 'schema' => array( 'type' => 'array' ) );
+$hush   = array(
+	'exclude_from_abilities' => array( 'token', 'low' ),
+	'sockets'                => array(
+		$box( 'named', array( $name, array( 'id' => 'token' ) ), $schema ),
+		$box( 'deep', array( array( 'type' => 'group', 'children' => array( array( 'id' => 'low' ) ) ) ), $schema ),
+		$box( 'keyed', array( $name, $box( 'in', array( array( 'secret' => true ) ) ) ), $schema ),
+		$box( 'form', array( array( 'type' => 'dataform', 'children' => array( array( 'id' => 'pw', 'type' => 'password' ) ) ) ), $schema ),
+		$box( 'plain', array( $name ), $schema ),
+	),
+);
+$q      = Fields::from_page( $hush );
+check( 'a child named in the exclusions excludes the custom field, at any depth', array( 'keyed', 'form', 'plain' ) === array_keys( Fields::visible( $hush, $q ) ) && array( 'named', 'deep' ) === Fields::excluded_by_child( $hush, $q ) && array() === Fields::unknown_exclusions( $hush ) );
+check( 'a secret child makes the custom field secret, at any depth', true === $q['keyed']['secret'] && true === $q['form']['secret'] && false === $q['plain']['secret'] );
 finish();
