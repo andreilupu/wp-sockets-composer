@@ -1,0 +1,434 @@
+<?php
+/**
+ * Casting, validating, sanitizing and preparing field values.
+ *
+ * @package WPSockets\Core
+ */
+
+namespace WPSockets\Core;
+
+/**
+ * Class Values
+ *
+ * Works on one value against one definition from Fields::from_page().
+ * The "schema form" of a value matches the field's schema; the "stored form"
+ * is what the option holds.
+ */
+class Values {
+
+	/**
+	 * Best-effort conversion of a value to the field's schema type.
+	 * A value with no sensible conversion is returned as given.
+	 *
+	 * @param array $field Field definition.
+	 * @param mixed $value Value.
+	 * @return mixed
+	 */
+	public static function cast( array $field, $value ) {
+		switch ( $field['kind'] ) {
+			case 'checkbox':
+				return self::cast_boolean( $value );
+
+			case 'number':
+			case 'integer':
+				if ( '' === $value || null === $value ) {
+					return null;
+				}
+				if ( ! is_numeric( $value ) ) {
+					return $value;
+				}
+				return 'integer' === $field['kind'] ? (int) $value : $value + 0;
+
+			case 'text':
+			case 'textarea':
+			case 'string':
+				return null === $value || is_scalar( $value ) ? (string) $value : $value;
+
+			case 'select':
+				return self::cast_choice( $field, $value );
+
+			case 'repeater':
+				return self::cast_rows( $field['children'], $value );
+
+			default:
+				return self::cast_custom( $field, $value );
+		}
+	}
+
+	/**
+	 * Check a value already in schema form. The field's own default always passes.
+	 *
+	 * @param array $field Field definition.
+	 * @param mixed $value Value.
+	 * @return true|\WP_Error
+	 */
+	public static function validate( array $field, $value ) {
+		// An empty select or number is outside its own schema.
+		if ( ! $field['known'] || $value === $field['default'] ) {
+			return true;
+		}
+
+		$schema = $field['schema'];
+
+		// Core also accepts "5" as a number and "a" as an array, so check the type first.
+		if ( isset( $schema['type'] ) && ! self::has_type( $value, (array) $schema['type'] ) ) {
+			return self::invalid( $field, sprintf( '%s is not of type %s.', $field['id'], implode( ' or ', (array) $schema['type'] ) ) );
+		}
+
+		if ( 'repeater' === $field['kind'] ) {
+			return self::validate_rows( $field, $value );
+		}
+
+		$result = rest_validate_value_from_schema( $value, $schema, $field['id'] );
+		if ( is_wp_error( $result ) ) {
+			return self::invalid( $field, $result->get_error_message() );
+		}
+
+		// Sanitizing would silently empty a malformed address.
+		if ( 'string' === $field['kind'] && '' !== $value ) {
+			if ( ( 'email' === $field['type'] && ! is_email( $value ) ) || ( 'url' === $field['type'] && '' === esc_url_raw( $value ) ) ) {
+				return self::invalid( $field, sprintf( '%s is not a valid %s.', $field['id'], $field['type'] ) );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Turn a value in schema form into the form to store.
+	 *
+	 * @param array $field Field definition.
+	 * @param mixed $value Value.
+	 * @return mixed
+	 */
+	public static function sanitize( array $field, $value ) {
+		if ( $field['sanitize_callback'] ) {
+			return call_user_func( $field['sanitize_callback'], $value );
+		}
+
+		switch ( $field['kind'] ) {
+			case 'checkbox':
+				return (bool) $value;
+
+			case 'number':
+				return is_numeric( $value ) ? $value + 0 : null;
+
+			case 'integer':
+				return is_numeric( $value ) ? (int) $value : null;
+
+			case 'text':
+				return sanitize_text_field( $value );
+
+			case 'textarea':
+				return sanitize_textarea_field( $value );
+
+			case 'string':
+				if ( 'email' === $field['type'] ) {
+					return sanitize_email( $value );
+				}
+				return 'url' === $field['type'] ? esc_url_raw( $value ) : sanitize_text_field( $value );
+
+			case 'select':
+				return is_string( $value ) ? sanitize_text_field( $value ) : $value;
+
+			case 'repeater':
+				return self::sanitize_rows( $field['children'], $value );
+
+			default:
+				if ( ! $field['known'] ) {
+					return $value;
+				}
+				$clean = rest_sanitize_value_from_schema( $value, $field['schema'], $field['id'] );
+				return is_wp_error( $clean ) ? $field['default'] : $clean;
+		}
+	}
+
+	/**
+	 * Turn a stored value into schema form. Secret repeater children are left out.
+	 *
+	 * @param array $field  Field definition.
+	 * @param mixed $stored Stored value.
+	 * @return mixed
+	 */
+	public static function prepare( array $field, $stored ) {
+		if ( $field['prepare_callback'] ) {
+			$value = call_user_func( $field['prepare_callback'], $stored );
+		} elseif ( 'repeater' === $field['kind'] ) {
+			$value = self::prepare_rows( $field['children'], $stored );
+		} else {
+			$value = self::cast( $field, $stored );
+		}
+
+		return 'repeater' === $field['kind'] ? self::strip_secrets( $field['children'], $value ) : $value;
+	}
+
+	/**
+	 * Default value of each field.
+	 *
+	 * @param array $fields Definitions from Fields::from_page().
+	 * @return array Field id to default.
+	 */
+	public static function defaults( array $fields ): array {
+		return array_column( $fields, 'default', 'id' );
+	}
+
+	/**
+	 * Convert the usual stored spellings of a boolean.
+	 *
+	 * @param mixed $value Value.
+	 * @return mixed
+	 */
+	private static function cast_boolean( $value ) {
+		if ( in_array( $value, array( true, 1, '1', 'on', 'true' ), true ) ) {
+			return true;
+		}
+
+		return in_array( $value, array( false, 0, '0', '', 'off', 'false', null ), true ) ? false : $value;
+	}
+
+	/**
+	 * Give a select value the type of the choice it names.
+	 *
+	 * @param array $field Field definition.
+	 * @param mixed $value Value.
+	 * @return mixed
+	 */
+	private static function cast_choice( array $field, $value ) {
+		if ( null === $value ) {
+			return '';
+		}
+		if ( ! is_string( $value ) && ! is_int( $value ) && ! is_float( $value ) ) {
+			return $value;
+		}
+
+		foreach ( $field['rules']['choices'] ?? array() as $choice ) {
+			if ( (string) $choice === (string) $value ) {
+				return $choice;
+			}
+		}
+
+		return 'string' === $field['schema']['type'] ? (string) $value : $value;
+	}
+
+	/**
+	 * Cast the children of each repeater row. Unknown keys stay, so validation can report them.
+	 *
+	 * @param array $children Child definitions.
+	 * @param mixed $value    Rows.
+	 * @return mixed
+	 */
+	private static function cast_rows( array $children, $value ) {
+		if ( '' === $value || null === $value ) {
+			return array();
+		}
+		if ( ! is_array( $value ) ) {
+			return $value;
+		}
+
+		// Gaps in the keys would turn the list into an object in JSON.
+		if ( wp_is_numeric_array( $value ) ) {
+			$value = array_values( $value );
+		}
+
+		foreach ( $value as $index => $row ) {
+			if ( is_object( $row ) ) {
+				$row = (array) $row;
+			}
+			if ( is_array( $row ) ) {
+				foreach ( array_intersect_key( $children, $row ) as $id => $child ) {
+					$row[ $id ] = self::cast( $child, $row[ $id ] );
+				}
+			}
+			$value[ $index ] = $row;
+		}
+
+		return $value;
+	}
+
+	/**
+	 * Convert a custom value the way the REST API would, if it passes the schema.
+	 *
+	 * @param array $field Field definition.
+	 * @param mixed $value Value.
+	 * @return mixed
+	 */
+	private static function cast_custom( array $field, $value ) {
+		if ( ! $field['known'] || is_wp_error( rest_validate_value_from_schema( $value, $field['schema'], $field['id'] ) ) ) {
+			return $value;
+		}
+
+		$cast = rest_sanitize_value_from_schema( $value, $field['schema'], $field['id'] );
+
+		return is_wp_error( $cast ) ? $value : $cast;
+	}
+
+	/**
+	 * Whether a value is strictly of one of the JSON types.
+	 *
+	 * @param mixed    $value Value.
+	 * @param string[] $types JSON Schema type names.
+	 * @return bool
+	 */
+	private static function has_type( $value, array $types ): bool {
+		foreach ( $types as $type ) {
+			switch ( $type ) {
+				case 'null':
+					$matches = null === $value;
+					break;
+				case 'boolean':
+					$matches = is_bool( $value );
+					break;
+				case 'integer':
+					$matches = is_int( $value );
+					break;
+				case 'number':
+					$matches = is_int( $value ) || ( is_float( $value ) && is_finite( $value ) );
+					break;
+				case 'string':
+					$matches = is_string( $value );
+					break;
+				case 'array':
+					$matches = is_array( $value ) && wp_is_numeric_array( $value );
+					break;
+				case 'object':
+					$matches = is_array( $value ) || is_object( $value );
+					break;
+				default:
+					$matches = true;
+			}
+			if ( $matches ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Check a repeater's rows.
+	 *
+	 * @param array $field Field definition.
+	 * @param array $rows  Rows.
+	 * @return true|\WP_Error
+	 */
+	private static function validate_rows( array $field, array $rows ) {
+		$unknown = array();
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) ) {
+				return self::invalid( $field, sprintf( 'Every row of %s must be an object.', $field['id'] ) );
+			}
+			$unknown[] = array_diff_key( $row, $field['children'] );
+		}
+
+		// The schema sees only the unknown keys: it checks the row limit and rejects them.
+		// Known values are checked below, where a child's own default passes.
+		$result = rest_validate_value_from_schema( $unknown, $field['schema'], $field['id'] );
+		if ( is_wp_error( $result ) ) {
+			return self::invalid( $field, $result->get_error_message() );
+		}
+
+		foreach ( $rows as $index => $row ) {
+			foreach ( array_intersect_key( $field['children'], $row ) as $id => $child ) {
+				$result = self::validate( $child, $row[ $id ] );
+				if ( is_wp_error( $result ) ) {
+					return self::invalid( $field, sprintf( 'Row %d: %s', $index + 1, $result->get_error_data()['reason'] ) );
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Sanitize each row, dropping anything that is not a row or a child.
+	 *
+	 * @param array $children Child definitions.
+	 * @param mixed $rows     Rows.
+	 * @return array
+	 */
+	private static function sanitize_rows( array $children, $rows ): array {
+		$clean = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$item = array();
+			foreach ( array_intersect_key( $row, $children ) as $id => $value ) {
+				$item[ $id ] = self::sanitize( $children[ $id ], $value );
+			}
+			$clean[] = $item;
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * Prepare each stored row.
+	 *
+	 * @param array $children Child definitions.
+	 * @param mixed $rows     Stored rows.
+	 * @return array
+	 */
+	private static function prepare_rows( array $children, $rows ): array {
+		$prepared = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			if ( ! is_array( $row ) && ! is_object( $row ) ) {
+				continue;
+			}
+			$item = array();
+			foreach ( array_intersect_key( (array) $row, $children ) as $id => $value ) {
+				$item[ $id ] = self::prepare( $children[ $id ], $value );
+			}
+			$prepared[] = $item;
+		}
+
+		return $prepared;
+	}
+
+	/**
+	 * Remove secret children from every row, at any depth.
+	 * Anything that is not a list of rows is dropped, as it cannot be checked.
+	 *
+	 * @param array $children Child definitions.
+	 * @param mixed $rows     Rows.
+	 * @return array
+	 */
+	private static function strip_secrets( array $children, $rows ): array {
+		$safe = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			if ( ! is_array( $row ) && ! is_object( $row ) ) {
+				continue;
+			}
+			$row = (array) $row;
+			foreach ( $children as $id => $child ) {
+				if ( $child['secret'] ) {
+					unset( $row[ $id ] );
+				} elseif ( 'repeater' === $child['kind'] && isset( $row[ $id ] ) ) {
+					$row[ $id ] = self::strip_secrets( $child['children'], $row[ $id ] );
+				}
+			}
+			$safe[] = $row;
+		}
+
+		return $safe;
+	}
+
+	/**
+	 * Error for a value that breaks a field's rules.
+	 *
+	 * @param array  $field  Field definition.
+	 * @param string $reason What is wrong.
+	 * @return \WP_Error
+	 */
+	private static function invalid( array $field, string $reason ): \WP_Error {
+		return new \WP_Error(
+			'wp_sockets_invalid_value',
+			sprintf( 'Invalid value for "%s": %s', $field['id'], $reason ),
+			array(
+				'status' => 400,
+				'field'  => $field['id'],
+				'reason' => $reason,
+			)
+		);
+	}
+}

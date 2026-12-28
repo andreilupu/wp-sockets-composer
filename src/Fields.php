@@ -187,6 +187,8 @@ class Fields {
 		$rules    = array();
 		$children = array();
 		$behaves  = $dataform ? self::DATAFORM_TYPES[ $type ] ?? $type : $type;
+		// The built-in a field behaves as. A dataform type may share its name with a custom one.
+		$kind = str_replace( 'dataform:', '', $behaves );
 
 		switch ( $behaves ) {
 			case 'text':
@@ -242,6 +244,7 @@ class Fields {
 				break;
 
 			default:
+				$kind   = 'custom';
 				$known  = isset( $socket['schema'] ) && is_array( $socket['schema'] );
 				$schema = $known ? $socket['schema'] : array();
 				$empty  = self::empty_value( $schema['type'] ?? null );
@@ -253,6 +256,7 @@ class Fields {
 		return array(
 			'id'                => $id,
 			'type'              => $type,
+			'kind'              => $kind,
 			'label'             => (string) ( $socket['label'] ?? '' ),
 			'help'              => (string) ( $socket['description'] ?? $socket['help'] ?? '' ),
 			'group'             => $group,

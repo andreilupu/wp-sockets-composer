@@ -1,0 +1,191 @@
+<?php
+/**
+ * Casting, validating, sanitizing and preparing field values.
+ *
+ * @package WPSockets\Core
+ */
+
+require __DIR__ . '/lib.php';
+use WPSockets\Core\Core;
+use WPSockets\Core\Fields;
+use WPSockets\Core\Values;
+$pages = Core::instance()->get_pages();
+$f     = Fields::from_page( $pages['fx-basic'] );
+check( 'cast checkbox strings', true === Values::cast( $f['enabled'], '1' ) && true === Values::cast( $f['enabled'], 'on' ) && false === Values::cast( $f['enabled'], '0' ) && false === Values::cast( $f['enabled'], '' ) );
+check( 'cast number string', 5 === Values::cast( $f['count'], '5' ) && 2.5 === Values::cast( $f['count'], '2.5' ) );
+check( 'cast empty number to null', null === Values::cast( $f['count'], '' ) );
+check( 'valid text', true === Values::validate( $f['title'], 'short' ) );
+$e = Values::validate( $f['title'], str_repeat( 'x', 21 ) );
+check( 'text too long', is_wp_error( $e ) && 'wp_sockets_invalid_value' === $e->get_error_code() && 'title' === $e->get_error_data()['field'] );
+check( 'number out of range', is_wp_error( Values::validate( $f['count'], 11 ) ) && is_wp_error( Values::validate( $f['count'], 0 ) ) );
+check( 'select not in choices', is_wp_error( Values::validate( $f['mode'], 'z' ) ) && true === Values::validate( $f['mode'], 'c' ) );
+check( 'wrong type', is_wp_error( Values::validate( $f['enabled'], 'yes please' ) ) );
+check( 'repeater row ok', true === Values::validate( $f['rows'], array( array( 'name' => 'n', 'qty' => 2 ) ) ) );
+check( 'repeater row not an object', is_wp_error( Values::validate( $f['rows'], array( 'oops' ) ) ) );
+check( 'repeater row with unknown key', is_wp_error( Values::validate( $f['rows'], array( array( 'name' => 'n', 'evil' => 1 ) ) ) ) );
+check( 'repeater over limit', is_wp_error( Values::validate( $f['rows'], array_fill( 0, 101, array( 'name' => 'n' ) ) ) ) );
+check( 'custom schema validated', true === Values::validate( $f['tags'], array( 'a' ) ) && is_wp_error( Values::validate( $f['tags'], 'a' ) ) );
+check( 'text sanitized', 'hi' === Values::sanitize( $f['title'], ' <b>hi</b> ' ) );
+check( 'textarea keeps newlines', "a\nb" === Values::sanitize( $f['notes'], "a\nb" ) );
+$legacy = Fields::from_page( $pages['fx-legacy'] );
+check( 'custom sanitizer shapes storage', '1' === Values::sanitize( $legacy['flag'], true ) );
+check( 'stored legacy shape reads as boolean', true === Values::prepare( $legacy['flag'], '1' ) && false === Values::prepare( $legacy['flag'], '0' ) );
+$d = Values::defaults( $f );
+check( 'defaults', 'Hello' === $d['title'] && 3 === $d['count'] && false === $d['enabled'] && 'a' === $d['mode'] );
+// Validating a field's own default never fails.
+$own = true;
+foreach ( $f as $id => $field ) {
+	$own = $own && true === Values::validate( $field, $field['default'] );
+}
+$bare = Fields::from_page(
+	array(
+		'sockets' => array(
+			array(
+				'id'      => 'pick',
+				'type'    => 'select',
+				'choices' => array( 1, 2 ),
+			),
+			array(
+				'id'   => 'amount',
+				'type' => 'number',
+			),
+			array(
+				'id'       => 'list',
+				'type'     => 'repeater',
+				'children' => array(
+					array(
+						'id'      => 'mode',
+						'type'    => 'select',
+						'choices' => array( 'a' ),
+					),
+					array(
+						'id'   => 'n',
+						'type' => 'number',
+					),
+				),
+			),
+		),
+	)
+);
+check( 'own defaults validate', $own && true === Values::validate( $bare['pick'], '' ) && true === Values::validate( $bare['amount'], null ) );
+check(
+	'child defaults validate inside a row',
+	true === Values::validate(
+		$bare['list'],
+		array(
+			array(
+				'mode' => '',
+				'n'    => null,
+			),
+		)
+	)
+);
+check( 'select cast to the choice type', 2 === Values::cast( $bare['pick'], '2' ) && true === Values::validate( $bare['pick'], 2 ) );
+
+$form = Fields::from_page(
+	array(
+		'sockets' => array(
+			array(
+				'id'       => 'form',
+				'type'     => 'dataform',
+				'children' => array(
+					array(
+						'id'   => 'on',
+						'type' => 'toggle',
+					),
+					array(
+						'id'   => 'size',
+						'type' => 'integer',
+						'min'  => 1,
+						'max'  => 5,
+					),
+					array(
+						'id'   => 'mail',
+						'type' => 'email',
+					),
+					array(
+						'id'   => 'link',
+						'type' => 'url',
+					),
+					array(
+						'id'   => 'tint',
+						'type' => 'color',
+					),
+				),
+			),
+		),
+	)
+);
+check( 'toggle behaves as a checkbox', true === Values::cast( $form['on'], 'on' ) && true === Values::validate( $form['on'], false ) && is_wp_error( Values::validate( $form['on'], 'maybe' ) ) && true === Values::sanitize( $form['on'], true ) && false === Values::prepare( $form['on'], '0' ) );
+check( 'integer cast and sanitized to int', 4 === Values::cast( $form['size'], '4' ) && 4 === Values::sanitize( $form['size'], '4' ) && null === Values::cast( $form['size'], '' ) );
+check( 'integer limits honoured', true === Values::validate( $form['size'], 5 ) && is_wp_error( Values::validate( $form['size'], 6 ) ) && is_wp_error( Values::validate( $form['size'], 0 ) ) && is_wp_error( Values::validate( $form['size'], '3' ) ) );
+check( 'email sanitized and checked', 'a@example.com' === Values::sanitize( $form['mail'], ' a@example.com ' ) && true === Values::validate( $form['mail'], 'a@example.com' ) && is_wp_error( Values::validate( $form['mail'], 'nope' ) ) );
+check( 'url sanitized and checked', 'https://example.com/' === Values::sanitize( $form['link'], 'https://example.com/' ) && is_wp_error( Values::validate( $form['link'], 'javascript:alert(1)' ) ) );
+check( 'dataform string sanitized', '#fff' === Values::sanitize( $form['tint'], '<b>#fff</b>' ) );
+
+$secretive = Fields::from_page(
+	array(
+		'sockets' => array(
+			array(
+				'id'       => 'accounts',
+				'type'     => 'repeater',
+				'children' => array(
+					array(
+						'id'   => 'name',
+						'type' => 'text',
+					),
+					array(
+						'id'     => 'token',
+						'type'   => 'text',
+						'secret' => true,
+					),
+					array(
+						'id'       => 'keys',
+						'type'     => 'repeater',
+						'children' => array(
+							array(
+								'id'   => 'label',
+								'type' => 'text',
+							),
+							array(
+								'id'     => 'key',
+								'type'   => 'text',
+								'secret' => true,
+							),
+						),
+					),
+				),
+			),
+		),
+	)
+)['accounts'];
+$in        = array(
+	array(
+		'name'  => 'n',
+		'token' => 'T',
+		'keys'  => array(
+			array(
+				'label' => 'l',
+				'key'   => 'K',
+			),
+		),
+	),
+);
+$out       = array(
+	array(
+		'name' => 'n',
+		'keys' => array( array( 'label' => 'l' ) ),
+	),
+);
+check( 'secret children accepted on the way in', Values::cast( $secretive, $in ) === $in && true === Values::validate( $secretive, $in ) && Values::sanitize( $secretive, $in ) === $in );
+check( 'secret children never read back', Values::prepare( $secretive, $in ) === $out );
+check( 'secret stripped from object rows', Values::prepare( $secretive, array( (object) $in[0] ) ) === $out );
+check( 'corrupted repeater reads as empty', array() === Values::prepare( $secretive, 'x' ) && array() === Values::prepare( $secretive, array( 'x' ) ) );
+check( 'nested repeater validated', is_wp_error( Values::validate( $secretive, array( array( 'keys' => array( array( 'evil' => 1 ) ) ) ) ) ) && is_wp_error( Values::validate( $secretive, array( array( 'keys' => 'x' ) ) ) ) );
+$whole = $secretive;
+// A repeater's own prepare_callback must not bring secrets back.
+$whole['prepare_callback'] = function ( $stored ) {
+	return $stored;
+};
+check( 'secrets stripped after a prepare_callback', Values::prepare( $whole, $in ) === $out );
+finish();
