@@ -1,0 +1,320 @@
+<?php
+/**
+ * Field definitions built from a page's sockets.
+ *
+ * @package WPSockets\Core
+ */
+
+namespace WPSockets\Core;
+
+/**
+ * Class Fields
+ *
+ * Turns the `sockets` tree of a page config into flat field definitions.
+ */
+class Fields {
+
+	/**
+	 * Socket types that only lay out their children.
+	 *
+	 * @var string[]
+	 */
+	const CONTAINERS = array( 'group', 'dataform' );
+
+	/**
+	 * The option a page stores its values in.
+	 *
+	 * @param string $slug   Page slug.
+	 * @param array  $config Page config.
+	 * @return string
+	 */
+	public static function option_name( string $slug, array $config ): string {
+		return (string) ( $config['id'] ?? $slug );
+	}
+
+	/**
+	 * Field definitions of a page, keyed by field id, in config order.
+	 *
+	 * @param array $config Page config.
+	 * @return array
+	 */
+	public static function from_page( array $config ): array {
+		$fields     = array();
+		$containers = array();
+		self::walk( $config['sockets'] ?? array(), array(), '', $fields, $containers );
+
+		return $fields;
+	}
+
+	/**
+	 * The definitions an ability may touch.
+	 *
+	 * @param array $config Page config.
+	 * @param array $fields Definitions from from_page().
+	 * @return array
+	 */
+	public static function visible( array $config, array $fields ): array {
+		$excluded = (array) ( $config['exclude_from_abilities'] ?? array() );
+
+		return array_filter(
+			$fields,
+			function ( array $field ) use ( $excluded ) {
+				return $field['known']
+					&& ! in_array( $field['id'], $excluded, true )
+					&& ! array_intersect( $field['ancestors'], $excluded );
+			}
+		);
+	}
+
+	/**
+	 * Excluded ids that match no field and no group.
+	 *
+	 * @param array $config Page config.
+	 * @return array
+	 */
+	public static function unknown_exclusions( array $config ): array {
+		$fields     = array();
+		$containers = array();
+		self::walk( $config['sockets'] ?? array(), array(), '', $fields, $containers );
+
+		$ids = array_merge( array_map( 'strval', array_keys( $fields ) ), $containers );
+
+		return array_values( array_diff( (array) ( $config['exclude_from_abilities'] ?? array() ), $ids ) );
+	}
+
+	/**
+	 * Collect the fields and container ids of one level of sockets.
+	 *
+	 * @param mixed    $sockets    Socket list.
+	 * @param string[] $ancestors  Ids of the containing groups and dataforms.
+	 * @param string   $group      Label of the nearest container.
+	 * @param array    $fields     Definitions collected so far.
+	 * @param string[] $containers Container ids collected so far.
+	 */
+	private static function walk( $sockets, array $ancestors, string $group, array &$fields, array &$containers ): void {
+		if ( ! is_array( $sockets ) ) {
+			return;
+		}
+
+		foreach ( $sockets as $socket ) {
+			if ( ! is_array( $socket ) ) {
+				continue;
+			}
+
+			$id   = (string) ( $socket['id'] ?? '' );
+			$type = (string) ( $socket['type'] ?? '' );
+
+			// A container needs no id: it stores nothing.
+			if ( in_array( $type, self::CONTAINERS, true ) ) {
+				$inside = $ancestors;
+				if ( '' !== $id ) {
+					$inside[]     = $id;
+					$containers[] = $id;
+				}
+				self::walk( $socket['children'] ?? array(), $inside, (string) ( $socket['label'] ?? '' ), $fields, $containers );
+				continue;
+			}
+
+			if ( '' === $id ) {
+				_doing_it_wrong( 'wp_sockets_register_page', 'A socket without an id was skipped.', '0.1.0' );
+				continue;
+			}
+
+			if ( isset( $fields[ $id ] ) ) {
+				_doing_it_wrong(
+					'wp_sockets_register_page',
+					sprintf( 'Duplicate socket id "%s": only the first is used.', esc_html( $id ) ),
+					'0.1.0'
+				);
+				continue;
+			}
+
+			$fields[ $id ] = self::definition( $id, $type, $socket, $ancestors, $group );
+		}
+	}
+
+	/**
+	 * Definition of one field.
+	 *
+	 * @param string   $id        Field id.
+	 * @param string   $type      Socket type.
+	 * @param array    $socket    Socket config.
+	 * @param string[] $ancestors Ids of the containing groups and dataforms.
+	 * @param string   $group     Label of the nearest container.
+	 * @return array
+	 */
+	private static function definition( string $id, string $type, array $socket, array $ancestors, string $group ): array {
+		$known    = true;
+		$rules    = array();
+		$children = array();
+
+		switch ( $type ) {
+			case 'text':
+			case 'textarea':
+				$schema = array( 'type' => 'string' );
+				if ( isset( $socket['maxLength'] ) ) {
+					$rules['max_length'] = $socket['maxLength'];
+					$schema['maxLength'] = $socket['maxLength'];
+				}
+				$empty = '';
+				break;
+
+			case 'number':
+				$schema = array( 'type' => 'number' );
+				if ( isset( $socket['min'] ) ) {
+					$rules['min']      = $socket['min'];
+					$schema['minimum'] = $socket['min'];
+				}
+				if ( isset( $socket['max'] ) ) {
+					$rules['max']      = $socket['max'];
+					$schema['maximum'] = $socket['max'];
+				}
+				if ( isset( $socket['step'] ) ) {
+					$rules['step'] = $socket['step'];
+				}
+				$empty = null;
+				break;
+
+			case 'checkbox':
+				$schema = array( 'type' => 'boolean' );
+				$empty  = false;
+				break;
+
+			case 'select':
+				if ( isset( $socket['choices'] ) && is_array( $socket['choices'] ) ) {
+					$rules['choices'] = self::choice_values( $socket['choices'] );
+				}
+				$schema = self::select_schema( $rules['choices'] ?? array() );
+				$empty  = '';
+				break;
+
+			case 'repeater':
+				$containers = array();
+				self::walk( $socket['children'] ?? array(), array(), '', $children, $containers );
+				$schema = self::repeater_schema( $id, $children );
+				$empty  = array();
+				break;
+
+			default:
+				$known  = isset( $socket['schema'] ) && is_array( $socket['schema'] );
+				$schema = $known ? $socket['schema'] : array();
+				$empty  = self::empty_value( $schema['type'] ?? null );
+		}
+
+		$sanitize = $socket['sanitize_callback'] ?? null;
+		$prepare  = $socket['prepare_callback'] ?? null;
+
+		return array(
+			'id'                => $id,
+			'type'              => $type,
+			'label'             => (string) ( $socket['label'] ?? '' ),
+			'help'              => (string) ( $socket['description'] ?? $socket['help'] ?? '' ),
+			'group'             => $group,
+			'ancestors'         => $ancestors,
+			'default'           => array_key_exists( 'default', $socket ) ? $socket['default'] : $empty,
+			'secret'            => ! empty( $socket['secret'] ),
+			'known'             => $known,
+			'schema'            => $schema,
+			'rules'             => $rules,
+			'children'          => $children,
+			'sanitize_callback' => is_callable( $sanitize ) ? $sanitize : null,
+			'prepare_callback'  => is_callable( $prepare ) ? $prepare : null,
+		);
+	}
+
+	/**
+	 * Values of a select's choices, given as plain values or value/label pairs.
+	 *
+	 * @param array $choices Choices from the socket.
+	 * @return array
+	 */
+	private static function choice_values( array $choices ): array {
+		$values = array();
+		foreach ( $choices as $choice ) {
+			if ( is_array( $choice ) ) {
+				if ( ! isset( $choice['value'] ) ) {
+					continue;
+				}
+				$choice = $choice['value'];
+			}
+			$values[] = $choice;
+		}
+
+		return $values;
+	}
+
+	/**
+	 * Schema of a select value.
+	 *
+	 * @param array $choices Allowed values.
+	 * @return array
+	 */
+	private static function select_schema( array $choices ): array {
+		$types = array_values( array_unique( array_map( 'gettype', $choices ) ) );
+
+		if ( array( 'string' ) === $types ) {
+			$schema = array( 'type' => 'string' );
+		} elseif ( array( 'integer' ) === $types ) {
+			$schema = array( 'type' => 'integer' );
+		} else {
+			$schema = array( 'type' => array( 'string', 'number' ) );
+		}
+
+		// An empty enum is not valid JSON Schema.
+		if ( $choices ) {
+			$schema['enum'] = $choices;
+		}
+
+		return $schema;
+	}
+
+	/**
+	 * Schema of a repeater value.
+	 *
+	 * @param string $id       Field id.
+	 * @param array  $children Child definitions.
+	 * @return array
+	 */
+	private static function repeater_schema( string $id, array $children ): array {
+		$properties = array();
+		foreach ( $children as $child_id => $child ) {
+			// A child with no schema accepts anything, so a row keeps its value.
+			$properties[ $child_id ] = $child['known']
+				? $child['schema']
+				: array( 'type' => array( 'string', 'number', 'boolean', 'array', 'object', 'null' ) );
+		}
+
+		return array(
+			'type'     => 'array',
+			/**
+			 * Filters the number of rows a repeater may hold.
+			 *
+			 * @param int    $max      Row limit.
+			 * @param string $field_id Repeater field id.
+			 */
+			'maxItems' => (int) apply_filters( 'wp_sockets_repeater_max_rows', 100, $id ),
+			'items'    => array(
+				'type'                 => 'object',
+				'properties'           => $properties,
+				'additionalProperties' => false,
+			),
+		);
+	}
+
+	/**
+	 * Empty value for a custom type, from its schema type.
+	 *
+	 * @param mixed $type Schema type.
+	 * @return mixed
+	 */
+	private static function empty_value( $type ) {
+		$empty = array(
+			'string'  => '',
+			'boolean' => false,
+			'array'   => array(),
+			'object'  => array(),
+		);
+
+		return is_string( $type ) && array_key_exists( $type, $empty ) ? $empty[ $type ] : null;
+	}
+}
