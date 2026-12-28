@@ -22,6 +22,26 @@ class Fields {
 	const CONTAINERS = array( 'group', 'dataform' );
 
 	/**
+	 * Types a dataform renders itself, mapped to the type each one behaves as.
+	 * The `dataform:` targets cannot collide with a socket type used elsewhere.
+	 *
+	 * @var array
+	 */
+	const DATAFORM_TYPES = array(
+		'toggle'      => 'checkbox',
+		'boolean'     => 'checkbox',
+		'radio'       => 'select',
+		'toggleGroup' => 'select',
+		'integer'     => 'dataform:integer',
+		'email'       => 'dataform:string',
+		'url'         => 'dataform:string',
+		'password'    => 'dataform:string',
+		'color'       => 'dataform:string',
+		'date'        => 'dataform:string',
+		'datetime'    => 'dataform:string',
+	);
+
+	/**
 	 * The option a page stores its values in.
 	 *
 	 * @param string $slug   Page slug.
@@ -59,13 +79,28 @@ class Fields {
 		return array_filter(
 			$fields,
 			function ( array $field ) use ( $excluded ) {
-				// A repeater row is only as typed as its loosest child.
-				return $field['known']
-					&& ! in_array( false, array_column( $field['children'], 'known' ), true )
+				return self::is_typed( $field )
 					&& ! in_array( $field['id'], $excluded, true )
 					&& ! array_intersect( $field['ancestors'], $excluded );
 			}
 		);
+	}
+
+	/**
+	 * Whether a field and everything nested in it has a schema.
+	 *
+	 * @param array $field Field definition.
+	 * @return bool
+	 */
+	private static function is_typed( array $field ): bool {
+		// A repeater row is only as typed as its loosest descendant.
+		foreach ( $field['children'] as $child ) {
+			if ( ! self::is_typed( $child ) ) {
+				return false;
+			}
+		}
+
+		return $field['known'];
 	}
 
 	/**
@@ -92,8 +127,9 @@ class Fields {
 	 * @param string   $group      Label of the nearest container.
 	 * @param array    $fields     Definitions collected so far.
 	 * @param string[] $containers Container ids collected so far.
+	 * @param bool     $dataform   Whether a dataform renders these sockets.
 	 */
-	private static function walk( $sockets, array $ancestors, string $group, array &$fields, array &$containers ): void {
+	private static function walk( $sockets, array $ancestors, string $group, array &$fields, array &$containers, bool $dataform = false ): void {
 		if ( ! is_array( $sockets ) ) {
 			return;
 		}
@@ -113,7 +149,7 @@ class Fields {
 					$inside[]     = $id;
 					$containers[] = $id;
 				}
-				self::walk( $socket['children'] ?? array(), $inside, (string) ( $socket['label'] ?? '' ), $fields, $containers );
+				self::walk( $socket['children'] ?? array(), $inside, (string) ( $socket['label'] ?? '' ), $fields, $containers, $dataform || 'dataform' === $type );
 				continue;
 			}
 
@@ -131,7 +167,7 @@ class Fields {
 				continue;
 			}
 
-			$fields[ $id ] = self::definition( $id, $type, $socket, $ancestors, $group );
+			$fields[ $id ] = self::definition( $id, $type, $socket, $ancestors, $group, $dataform );
 		}
 	}
 
@@ -143,14 +179,16 @@ class Fields {
 	 * @param array    $socket    Socket config.
 	 * @param string[] $ancestors Ids of the containing groups and dataforms.
 	 * @param string   $group     Label of the nearest container.
+	 * @param bool     $dataform  Whether a dataform renders the field.
 	 * @return array
 	 */
-	private static function definition( string $id, string $type, array $socket, array $ancestors, string $group ): array {
+	private static function definition( string $id, string $type, array $socket, array $ancestors, string $group, bool $dataform ): array {
 		$known    = true;
 		$rules    = array();
 		$children = array();
+		$behaves  = $dataform ? self::DATAFORM_TYPES[ $type ] ?? $type : $type;
 
-		switch ( $type ) {
+		switch ( $behaves ) {
 			case 'text':
 			case 'textarea':
 				$schema = array( 'type' => 'string' );
@@ -162,7 +200,8 @@ class Fields {
 				break;
 
 			case 'number':
-				$schema = array( 'type' => 'number' );
+			case 'dataform:integer':
+				$schema = array( 'type' => 'number' === $behaves ? 'number' : 'integer' );
 				if ( isset( $socket['min'] ) ) {
 					$rules['min']      = $socket['min'];
 					$schema['minimum'] = $socket['min'];
@@ -175,6 +214,11 @@ class Fields {
 					$rules['step'] = $socket['step'];
 				}
 				$empty = null;
+				break;
+
+			case 'dataform:string':
+				$schema = array( 'type' => 'string' );
+				$empty  = '';
 				break;
 
 			case 'checkbox':

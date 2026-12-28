@@ -68,4 +68,89 @@ $mv    = Fields::visible( $mixed, $m );
 check( 'repeater with a schema-less child is still a field', isset( $m['loose'] ) && false === $m['loose']['children']['blob']['known'] );
 check( 'repeater with a schema-less child hidden', ! isset( $mv['loose'] ) );
 check( 'repeater with known children stays visible', isset( $mv['strict'] ) );
+$nested = array(
+	'sockets' => array(
+		array(
+			'id'       => 'outer',
+			'type'     => 'repeater',
+			'children' => array(
+				array(
+					'id'       => 'inner',
+					'type'     => 'repeater',
+					'children' => array(
+						array(
+							'id'   => 'blob',
+							'type' => 'fx_custom',
+						),
+					),
+				),
+			),
+		),
+	),
+);
+$n      = Fields::from_page( $nested );
+check( 'nested repeater is still a field', isset( $n['outer']['children']['inner']['children']['blob'] ) );
+check( 'schema-less grandchild hides the outer repeater', ! isset( Fields::visible( $nested, $n )['outer'] ) );
+
+$string = array( 'type' => 'string' );
+$choice = array(
+	'type' => 'string',
+	'enum' => array( 'a', 'b' ),
+);
+// Socket type => expected schema and empty default.
+$native = array(
+	'toggle'      => array( array( 'type' => 'boolean' ), false ),
+	'boolean'     => array( array( 'type' => 'boolean' ), false ),
+	'radio'       => array( $choice, '' ),
+	'toggleGroup' => array( $choice, '' ),
+	'integer'     => array(
+		array(
+			'type'    => 'integer',
+			'minimum' => 1,
+			'maximum' => 5,
+		),
+		null,
+	),
+	'email'       => array( $string, '' ),
+	'url'         => array( $string, '' ),
+	'password'    => array( $string, '' ),
+	'color'       => array( $string, '' ),
+	'date'        => array( $string, '' ),
+	'datetime'    => array( $string, '' ),
+);
+$children = array();
+foreach ( array_keys( $native ) as $type ) {
+	$children[] = array(
+		'id'      => 'f_' . $type,
+		'type'    => $type,
+		'choices' => array( 'a', 'b' ),
+		'min'     => 1,
+		'max'     => 5,
+	);
+}
+$form = array(
+	'sockets' => array(
+		array(
+			'id'       => 'form',
+			'type'     => 'dataform',
+			'children' => array(
+				array(
+					'type'     => 'group',
+					'children' => $children,
+				),
+			),
+		),
+	),
+);
+$d    = Fields::from_page( $form );
+$dv   = Fields::visible( $form, $d );
+foreach ( $native as $type => $expected ) {
+	$field = $d[ 'f_' . $type ];
+	check(
+		"dataform {$type} is built in",
+		true === $field['known'] && $expected[0] === $field['schema'] && $expected[1] === $field['default'] && false === $field['secret'] && isset( $dv[ 'f_' . $type ] )
+	);
+}
+$outside = Fields::from_page( array( 'sockets' => $children ) );
+check( 'the same type outside a dataform is custom', false === $outside['f_color']['known'] && false === $outside['f_integer']['known'] );
 finish();
