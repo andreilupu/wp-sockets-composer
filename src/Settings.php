@@ -12,8 +12,68 @@ namespace WPSockets\Core;
  *
  * The sanitize callback of a page's option. A save never fails because of a field:
  * what cannot be stored keeps its stored value.
+ * It acts only on saves through the REST settings endpoint: a plugin's own
+ * update_option() calls pass through.
  */
 class Settings {
+
+	/**
+	 * Number of settings requests being handled. One can run inside another.
+	 *
+	 * @var int
+	 */
+	private static $requests = 0;
+
+	/**
+	 * Last result per option during the current request.
+	 *
+	 * @var array
+	 */
+	private static $results = array();
+
+	/**
+	 * Start sanitizing when a settings request is handled.
+	 * Hooked on rest_request_before_callbacks.
+	 *
+	 * @param mixed            $response Response so far.
+	 * @param array            $handler  Route handler.
+	 * @param \WP_REST_Request $request  Request.
+	 * @return mixed The response, unchanged.
+	 */
+	public static function open_request( $response, $handler, $request ) {
+		if ( self::is_settings_request( $request ) ) {
+			++self::$requests;
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Stop sanitizing once the settings request is done, failed or not.
+	 * Hooked on rest_request_after_callbacks.
+	 *
+	 * @param mixed            $response Response.
+	 * @param array            $handler  Route handler.
+	 * @param \WP_REST_Request $request  Request.
+	 * @return mixed The response, unchanged.
+	 */
+	public static function close_request( $response, $handler, $request ) {
+		if ( self::$requests && self::is_settings_request( $request ) && ! --self::$requests ) {
+			self::$results = array();
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Whether a request is for the settings endpoint. Core matches routes without regard to case.
+	 *
+	 * @param \WP_REST_Request $request Request.
+	 * @return bool
+	 */
+	private static function is_settings_request( $request ): bool {
+		return 0 === strcasecmp( untrailingslashit( $request->get_route() ), '/wp/v2/settings' );
+	}
 
 	/**
 	 * Apply an incoming option value onto the stored one, field by field.
@@ -21,13 +81,15 @@ class Settings {
 	 * @param string $option_name Option name.
 	 * @param array  $config      Page config.
 	 * @param mixed  $incoming    Value being saved.
-	 * @return array
+	 * @return mixed The incoming value outside a settings request, else an array.
 	 */
-	public static function sanitize_option( string $option_name, array $config, $incoming ): array {
-		static $results = array();
+	public static function sanitize_option( string $option_name, array $config, $incoming ) {
+		if ( ! self::$requests ) {
+			return $incoming;
+		}
 
 		// The first write of an option is sanitized twice, and a custom stored shape would not pass again.
-		if ( isset( $results[ $option_name ] ) && $results[ $option_name ] === $incoming ) {
+		if ( isset( self::$results[ $option_name ] ) && self::$results[ $option_name ] === $incoming ) {
 			return $incoming;
 		}
 
@@ -64,7 +126,7 @@ class Settings {
 			$value[ $id ] = $next;
 		}
 
-		$results[ $option_name ] = $value;
+		self::$results[ $option_name ] = $value;
 
 		return $value;
 	}

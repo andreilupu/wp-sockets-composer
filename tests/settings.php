@@ -110,4 +110,65 @@ fx_save(
 check( 'custom shapes survive the first write, nested rows cleaned', array( 'flag' => 'yes', 'outer' => array( array( 'inner' => array( array( 'flag' => 'no' ) ) ) ) ) === get_option( 'fx_shapes' ) );
 delete_option( 'fx_form' );
 delete_option( 'fx_shapes' );
+// Only a save through the settings endpoint is sanitized.
+$direct    = array(
+	'title'   => ' <i>x</i> ',
+	'made_up' => 1,
+);
+$untouched = function () use ( $direct ) {
+	update_option( 'fx_basic_settings', $direct );
+	$same = get_option( 'fx_basic_settings' ) === $direct;
+	delete_option( 'fx_basic_settings' );
+	return $same;
+};
+
+fx_seed( 'fx_basic_settings', array( 'title' => 'Old' ) );
+check( 'direct write stored as given', $untouched() );
+
+update_option( 'fx_basic_settings', array( 'title' => 'Old', 'count' => 4 ) );
+update_option( 'fx_basic_settings', array( 'title' => 'Old' ) );
+check( 'direct write can remove a key', array( 'title' => 'Old' ) === get_option( 'fx_basic_settings' ) );
+
+$res = fx_save( 'fx_basic_settings', array( 'title' => ' <i>Saved</i> ' ) );
+check( 'REST save is still sanitized', 200 === $res->get_status() && array( 'title' => 'Saved' ) === get_option( 'fx_basic_settings' ) );
+check( 'direct write after a REST save is untouched', $untouched() );
+
+fx_user( 'subscriber' );
+$res = fx_save( 'fx_basic_settings', array( 'title' => 'Nope' ) );
+check( 'direct write after a forbidden save is untouched', 403 === $res->get_status() && $untouched() );
+fx_user( 'administrator' );
+
+$res = fx_save( 'posts_per_page', 'not a number' );
+check( 'direct write after an invalid save is untouched', 400 === $res->get_status() && $untouched() );
+
+// Write from inside another route's request.
+$during = null;
+$probe  = function ( $response, $handler, $request ) use ( &$during, $untouched ) {
+	if ( '/wp/v2/posts' === $request->get_route() ) {
+		$during = $untouched();
+	}
+	return $response;
+};
+add_filter( 'rest_request_before_callbacks', $probe, 20, 3 );
+rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/posts' ) );
+remove_filter( 'rest_request_before_callbacks', $probe, 20 );
+check( 'write during another route is untouched', true === $during );
+
+// Core matches routes without regard to case.
+$r = new WP_REST_Request( 'POST', '/WP/V2/Settings' );
+$r->set_body_params( array( 'fx-off' => array( 'plain' => 'cased', 'stray' => 1 ) ) );
+rest_do_request( $r );
+check( 'route in another case is sanitized', array( 'plain' => 'cased' ) === get_option( 'fx-off' ) );
+
+// A settings request made while a save is running must not switch the save's sanitizing off.
+$nested = function ( $response, $handler, $request ) {
+	if ( 'POST' === $request->get_method() ) {
+		rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/settings' ) );
+	}
+	return $response;
+};
+add_filter( 'rest_request_before_callbacks', $nested, 20, 3 );
+fx_save( 'fx-off', array( 'plain' => 'nested', 'stray' => 1 ) );
+remove_filter( 'rest_request_before_callbacks', $nested, 20 );
+check( 'nested settings request keeps the save sanitized', array( 'plain' => 'nested' ) === get_option( 'fx-off' ) );
 finish();

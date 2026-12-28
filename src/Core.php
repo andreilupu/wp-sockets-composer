@@ -74,6 +74,9 @@ class Core {
 		// Hook to init (not admin_init) so settings are registered for REST API.
 		// Use high priority to ensure all pages are registered first.
 		add_action( 'init', array( $this, 'register_settings' ), 100 );
+		// Saves are sanitized only while the settings endpoint handles them.
+		add_filter( 'rest_request_before_callbacks', array( Settings::class, 'open_request' ), 10, 3 );
+		add_filter( 'rest_request_after_callbacks', array( Settings::class, 'close_request' ), 10, 3 );
 	}
 
 	/**
