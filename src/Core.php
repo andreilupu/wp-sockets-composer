@@ -120,14 +120,18 @@ class Core {
 				'general', // Group? Or maybe a custom group? 'general' makes it available in options.
 				$option_name,
 				array(
-					'type'         => 'object',
-					'show_in_rest' => array(
+					'type'              => 'object',
+					'show_in_rest'      => array(
 						'schema' => array(
 							'type'                 => 'object',
 							'additionalProperties' => true,
 						),
 					),
-					'default'      => array(),
+					'default'           => array(),
+					// The REST schema stays permissive: fields are checked one by one here.
+					'sanitize_callback' => function ( $incoming ) use ( $option_name, $config ) {
+						return Settings::sanitize_option( $option_name, $config, $incoming );
+					},
 				)
 			);
 		}
