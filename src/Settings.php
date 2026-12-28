@@ -171,21 +171,24 @@ class Settings {
 	 * Sanitize a valid value into the form to store, checking the result.
 	 * Ability writes use it too.
 	 * Repeater rows are walked here so that each leaf is judged on its own.
+	 * Only a leaf with its own sanitizer goes unchecked: its stored shape is its author's.
 	 *
 	 * @param array $field Field definition.
 	 * @param mixed $value Value that passed validation.
-	 * @return mixed An error if the value, or anything in its rows, cannot be stored.
+	 * @return mixed If the value, or anything in its rows, cannot be stored: a
+	 *               wp_sockets_invalid_value error naming this field, whatever a sanitizer returned.
 	 */
 	public static function storable( array $field, $value ) {
-		$custom = null !== $field['sanitize_callback'];
+		$custom   = null !== $field['sanitize_callback'];
+		$repeater = 'repeater' === $field['kind'];
 
-		if ( 'repeater' === $field['kind'] && ! $custom && is_array( $value ) ) {
+		if ( $repeater && ! $custom && is_array( $value ) ) {
 			foreach ( $value as $index => $row ) {
 				foreach ( array_intersect_key( $field['children'], $row ) as $id => $child ) {
 					$next = self::storable( $child, $row[ $id ] );
 					// Rows are replaced whole, so one rejected value rejects them all.
 					if ( is_wp_error( $next ) ) {
-						return $next;
+						return Values::invalid( $field, sprintf( 'Row %d: %s', $index + 1, $next->get_error_data()['reason'] ) );
 					}
 					$value[ $index ][ $id ] = $next;
 				}
@@ -196,9 +199,15 @@ class Settings {
 
 		$next = Values::sanitize( $field, $value );
 
-		// A custom sanitizer returns the stored shape, which the schema does not describe.
-		if ( $custom ) {
-			return null === $next ? new \WP_Error( 'wp_sockets_invalid_value' ) : $next;
+		// The callback's own error data is never read: it can have any shape.
+		if ( $custom && ( null === $next || is_wp_error( $next ) ) ) {
+			$reason = null === $next ? '' : $next->get_error_message();
+			return Values::invalid( $field, '' === $reason ? 'The value was rejected.' : $reason );
+		}
+
+		// A leaf sanitizer returns the stored shape, which the schema does not describe.
+		if ( $custom && ! $repeater ) {
+			return $next;
 		}
 
 		$valid = Values::validate( $field, $next );

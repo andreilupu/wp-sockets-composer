@@ -199,6 +199,30 @@ $deep   = array(
 	'type'     => 'repeater',
 	'children' => array( $rows ),
 );
+// A repeater's own sanitizer does not excuse its result from the rules.
+$register(
+	'fx_junk',
+	array(
+		array(
+			'id'                => 'rows',
+			'type'              => 'repeater',
+			'children'          => array(
+				array(
+					'id'   => 'name',
+					'type' => 'text',
+				),
+			),
+			'sanitize_callback' => function () {
+				return 'garbage';
+			},
+		),
+	)
+);
+$junk_rows = array( 'rows' => array( array( 'name' => 'kept' ) ) );
+fx_seed( 'fx_junk', $junk_rows );
+$res = fx_save( 'fx_junk', array( 'rows' => array( array( 'name' => 'new' ) ) ) );
+check( "a repeater sanitizer's junk keeps the stored rows", 200 === $res->get_status() && get_option( 'fx_junk' ) === $junk_rows );
+delete_option( 'fx_junk' );
 $register( 'fx_picky', array( $picky, $rows, $deep ) );
 $stored = array(
 	'code' => 'OLD',

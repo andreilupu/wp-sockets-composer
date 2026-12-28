@@ -409,28 +409,8 @@ class Abilities {
 	private static function to_stored( array $field, $value ) {
 		$value = Values::cast( $field, $value );
 		$valid = Values::validate( $field, $value );
-		if ( is_wp_error( $valid ) ) {
-			return $valid;
-		}
 
-		$next = Settings::storable( $field, $value );
-		if ( ! is_wp_error( $next ) || isset( $next->get_error_data()['reason'] ) ) {
-			return $next;
-		}
-
-		// A custom sanitizer rejected it, with its own error or none.
-		$reason = $next->get_error_message();
-		$reason = '' === $reason ? 'The value was rejected.' : $reason;
-
-		return new \WP_Error(
-			'wp_sockets_invalid_value',
-			sprintf( 'Invalid value for "%s": %s', $field['id'], $reason ),
-			array(
-				'status' => 400,
-				'field'  => $field['id'],
-				'reason' => $reason,
-			)
-		);
+		return is_wp_error( $valid ) ? $valid : Settings::storable( $field, $value );
 	}
 
 	/**

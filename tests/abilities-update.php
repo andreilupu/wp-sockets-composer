@@ -182,4 +182,65 @@ History::pop( 'fx_pair', 'fx-pair-a' );
 check( 'pop with no entry of that page removes nothing', 1 === count( get_option( 'fx_pair_wp_sockets_history' ) ) );
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
+// A sanitizer's own error, whatever its data, comes out as ours.
+$own = function ( $id, $data ) {
+	return array(
+		'id'                => $id,
+		'type'              => 'text',
+		'sanitize_callback' => function () use ( $data ) {
+			return new WP_Error( 'fx_own', 'Own.', $data );
+		},
+	);
+};
+$junk = array(
+	'id'                => 'junk',
+	'type'              => 'repeater',
+	'children'          => array( array( 'id' => 'name', 'type' => 'text' ) ),
+	'sanitize_callback' => function () {
+		return 'garbage';
+	},
+);
+wp_sockets_register_page(
+	'fx-odd',
+	array(
+		'page_title' => 'Odd',
+		'menu_title' => 'Odd',
+		'id'         => 'fx_odd',
+		'sockets'    => array(
+			$own( 'keyed', array( 'reason' => 'x' ) ),
+			$own( 'object', (object) array( 'reason' => 'x' ) ),
+			array(
+				'id'       => 'list',
+				'type'     => 'repeater',
+				'children' => array( $own( 'cell', null ) ),
+			),
+			$junk,
+			array( 'id' => 'plain', 'type' => 'text' ),
+			array( 'id' => 'size', 'type' => 'number', 'max' => 10 ),
+		),
+	)
+);
+$kept = array(
+	'junk'  => array( array( 'name' => 'kept' ) ),
+	'plain' => 'kept',
+);
+fx_seed( 'fx_odd', $kept );
+delete_option( 'fx_odd_wp_sockets_history' );
+$refused = function ( array $values, string $field ) use ( $kept ) {
+	try {
+		$e = Abilities::apply( 'fx-odd', $values, 'update' );
+	} catch ( Throwable $thrown ) {
+		return false;
+	}
+	$data = fx_code( $e, 'wp_sockets_invalid_value' ) ? $e->get_error_data() : array();
+	return 400 === ( $data['status'] ?? null ) && $field === ( $data['field'] ?? null ) && get_option( 'fx_odd' ) === $kept;
+};
+check( "a sanitizer's error with a reason in its data is wrapped", $refused( array( 'keyed' => 'v' ), 'keyed' ) );
+check( "a sanitizer's error with object data is wrapped", $refused( array( 'object' => 'v' ), 'object' ) );
+check( 'a row rejection names the repeater', $refused( array( 'list' => array( array( 'cell' => 'v' ) ) ), 'list' ) );
+$e = Abilities::apply( 'fx-odd', array( 'list' => array( array( 'cell' => 'v' ) ) ), 'update' );
+check( 'and the row and message', fx_code( $e, 'wp_sockets_invalid_value' ) && 'Row 1: Own.' === $e->get_error_data()['reason'] );
+check( "a repeater sanitizer's result is checked", $refused( array( 'junk' => array( array( 'name' => 'new' ) ) ), 'junk' ) );
+check( 'apply saves nothing when one of two values is invalid', $refused( array( 'plain' => 'new', 'size' => 99 ), 'size' ) && array() === get_option( 'fx_odd_wp_sockets_history', array() ) );
+delete_option( 'fx_odd' );
 finish();

@@ -541,7 +541,7 @@ class Values {
 	 * @param string $reason What is wrong.
 	 * @return \WP_Error
 	 */
-	private static function invalid( array $field, string $reason ): \WP_Error {
+	public static function invalid( array $field, string $reason ): \WP_Error {
 		return new \WP_Error(
 			'wp_sockets_invalid_value',
 			sprintf( 'Invalid value for "%s": %s', $field['id'], $reason ),
