@@ -199,6 +199,28 @@ check( 'reset works without declared defaults', ! is_wp_error( $r ) && '' === $r
 $r = wp_get_ability( $bare . 'reset-settings' )->execute( array( 'fields' => array( 'vault' ) ) );
 check( 'a secret repeater is reset when named', ! is_wp_error( $r ) && array( 'vault' ) === $r['changed'] && array() === get_option( 'fx_bare' )['vault'] );
 
+// Row keys that no child declares: a custom socket may store them, and abilities never return them.
+fx_reset();
+$raw = array(
+	array(
+		'name'  => 'a',
+		'qty'   => 1,
+		'extra' => 'keep',
+	),
+);
+fx_seed( 'fx_basic_settings', array( 'rows' => $raw ) );
+$read = wp_get_ability( $ns . 'get-settings' )->execute( array() )['values']['rows'];
+check( 'undeclared row keys are not returned', array( array( 'name' => 'a', 'qty' => 1 ) ) === $read );
+$r = $up->execute( array( 'values' => array( 'rows' => $read ) ) );
+check( 'writing back what was read keeps undeclared row keys', ! is_wp_error( $r ) && array() === $r['changed'] && $raw === get_option( 'fx_basic_settings' )['rows'] && false === get_option( $history ) );
+$r = $up->execute( array( 'values' => array( 'rows' => array( array( 'qty' => 1, 'name' => 'a' ) ) ) ) );
+check( 'the same rows with keys in another order are no change', ! is_wp_error( $r ) && array() === $r['changed'] && $raw === get_option( 'fx_basic_settings' )['rows'] );
+$r = $up->execute( array( 'values' => array( 'rows' => array( array( 'name' => 'b', 'qty' => 2 ) ) ) ) );
+check( 'a real change replaces the rows whole', ! is_wp_error( $r ) && array( 'rows' ) === $r['changed'] && array( array( 'name' => 'b', 'qty' => 2 ) ) === get_option( 'fx_basic_settings' )['rows'] );
+$r = $undo->execute( array() );
+check( 'undo brings back undeclared row keys', ! is_wp_error( $r ) && array( 'rows' ) === $r['restored'] && $read === $r['values']['rows'] && $raw === get_option( 'fx_basic_settings' )['rows'] );
+fx_reset();
+
 // Two pages sharing one option.
 wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'flag' => true ) ) );
 wp_get_ability( 'fx-pair/b-update-settings' )->execute( array( 'values' => array( 'other' => 'two' ) ) );

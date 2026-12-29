@@ -150,6 +150,7 @@ A stored value that cannot be read back in schema form, because `prepare_callbac
 
 - Undo covers changes made through abilities, per page. Saves from the settings screen are not recorded.
 - It refuses, and changes nothing, if a value in the change has been altered since. If the old values could not be written, it returns an error and keeps the change, so it can be tried again.
+- Undo puts back the value exactly as it was stored, including keys in repeater rows that no child declares.
 - The values of secrets are never recorded, so undo cannot bring a secret back. A reset therefore leaves secrets alone unless `fields` names them.
 - A reset skips fields that already read as their default: it neither rewrites their stored value nor adds defaults for fields never saved.
 - The last 10 changes of each page are kept, also when pages share an option id (filter: `wp_sockets_history_limit`).
@@ -166,7 +167,7 @@ Errors have stable codes: `wp_sockets_abilities_disabled`, `wp_sockets_field_exc
 
 Every page, with or without abilities, has its saves validated field by field. A field with an invalid value keeps its stored value and the save still succeeds. Values are cast to the field's type, and text is stored as typed. A socket's `sanitize_callback` runs, and a value it rejects also keeps the stored one. The callbacks of a repeater's children run too, unless the repeater has its own `sanitize_callback`, which then handles the whole value.
 
-A field of a custom type without a `schema` is not validated: it is stored as received, or as its `sanitize_callback` returns it. A key that no socket declares is stored as received, and stored keys that were not sent are kept. The same goes for a key in a repeater row that no child declares; what is not a row is dropped. Abilities do not return such row keys and refuse to write them, and a write that replaces the repeater removes them.
+A field of a custom type without a `schema` is not validated: it is stored as received, or as its `sanitize_callback` returns it. A key that no socket declares is stored as received, and stored keys that were not sent are kept. The same goes for a key in a repeater row that no child declares; what is not a row is dropped. Abilities do not return such row keys and refuse to write them. A write that changes the repeater replaces its rows whole and so removes them; undoing that write puts them back. A write that changes nothing, such as sending back what was read, leaves the stored value as it is.
 
 This applies only to saves through the settings REST endpoint (`/wp/v2/settings`). Your plugin's own `update_option()` calls are stored as given, except when made from a hook during such a save.
 

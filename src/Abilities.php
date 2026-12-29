@@ -332,6 +332,7 @@ class Abilities {
 
 		$current = self::read_values( $slug );
 		$before  = array();
+		$raw     = array();
 		// A secret's old value was never recorded.
 		$not_restored = array_values( (array) ( $entry['secrets'] ?? array() ) );
 		$conflicts    = array();
@@ -346,6 +347,10 @@ class Abilities {
 				$conflicts[] = (string) $id;
 			}
 			$before[ $id ] = $change['before'];
+			// What was stored, where reading it gave something else: keys abilities never return go back too.
+			if ( array_key_exists( 'raw', $change ) ) {
+				$raw[ $id ] = $change['raw'];
+			}
 		}
 
 		if ( $conflicts ) {
@@ -360,7 +365,7 @@ class Abilities {
 		}
 
 		if ( $before ) {
-			$result = self::write( $slug, $before );
+			$result = self::write( $slug, $before, $raw );
 			if ( is_wp_error( $result ) ) {
 				return $result;
 			}
@@ -368,7 +373,7 @@ class Abilities {
 			$failed = array();
 			foreach ( $before as $id => $value ) {
 				// A sanitizer may store the old value in another form, so what was sent counts too.
-				if ( $result['values'][ $id ] !== $value && ( $result['written'][ $id ] ?? null ) !== $result['storable'][ $id ] ) {
+				if ( $result['values'][ $id ] !== $value && ( $result['written'][ $id ] ?? null ) !== ( $result['storable'][ $id ] ?? null ) ) {
 					$failed[] = (string) $id;
 				}
 			}
@@ -466,6 +471,10 @@ class Abilities {
 					'before' => $result['before'][ $id ],
 					'after'  => $result['values'][ $id ],
 				);
+				// Kept for undo when it is not what was read: a repeater's rows may hold keys no child declares.
+				if ( array_key_exists( $id, $result['stored'] ) && $result['stored'][ $id ] !== $result['before'][ $id ] ) {
+					$changes[ $id ]['raw'] = $result['stored'][ $id ];
+				}
 			}
 			$changed[] = (string) $id;
 		}
@@ -495,17 +504,22 @@ class Abilities {
 	 * Write new values into a page's option, or none if one is refused.
 	 * The caller checks permission; which fields may be written is checked here.
 	 *
+	 * A field whose new value reads the same as its current one is left as it is stored: a
+	 * write would only lose what abilities do not return, such as undeclared keys in repeater rows.
+	 *
 	 * @param string $slug       Page slug.
 	 * @param array  $new_values Field id to value in schema form.
-	 * @return array|\WP_Error Keys: storable (the named fields in stored form), stored and written (the
+	 * @param array  $raw        Field id to the exact value to store in place of the checked one. Undo only.
+	 * @return array|\WP_Error Keys: storable (the fields written, in stored form), stored and written (the
 	 *                         option before and after), before and values (every readable field, likewise).
 	 */
-	private static function write( string $slug, array $new_values ) {
+	private static function write( string $slug, array $new_values, array $raw = array() ) {
 		$config  = Core::instance()->get_pages()[ $slug ] ?? array();
 		$fields  = Fields::from_page( $config );
 		$visible = Fields::visible( $config, $fields );
 		$option  = Fields::option_name( $slug, $config );
 
+		$before   = self::read_values( $slug );
 		$storable = array();
 		foreach ( $new_values as $id => $value ) {
 			if ( ! isset( $visible[ $id ] ) ) {
@@ -516,12 +530,17 @@ class Abilities {
 			if ( is_wp_error( $value ) ) {
 				return $value;
 			}
-			$storable[ $id ] = $value;
+
+			if ( array_key_exists( $id, $raw ) ) {
+				$storable[ $id ] = $raw[ $id ];
+			} elseif ( ! array_key_exists( $id, $before ) || ! self::same( Values::prepare( $visible[ $id ], $value ), $before[ $id ] ) ) {
+				// A secret is never read, so it is always written.
+				$storable[ $id ] = $value;
+			}
 		}
 
 		$stored = get_option( $option );
 		$stored = is_array( $stored ) ? $stored : array();
-		$before = self::read_values( $slug );
 
 		// Only the named keys are replaced: everything else stored stays as it is.
 		if ( $storable ) {
@@ -537,6 +556,36 @@ class Abilities {
 			'before'   => $before,
 			'values'   => self::read_values( $slug ),
 		);
+	}
+
+	/**
+	 * Whether two values in schema form are the same, whatever the order of a row's keys.
+	 *
+	 * @param mixed $a One value.
+	 * @param mixed $b The other.
+	 * @return bool
+	 */
+	private static function same( $a, $b ): bool {
+		return self::sorted( $a ) === self::sorted( $b );
+	}
+
+	/**
+	 * A value with the keys of its rows in one order, at any depth. Lists keep theirs.
+	 *
+	 * @param mixed $value Value.
+	 * @return mixed
+	 */
+	private static function sorted( $value ) {
+		if ( ! is_array( $value ) ) {
+			return $value;
+		}
+
+		$value = array_map( array( self::class, 'sorted' ), $value );
+		if ( ! wp_is_numeric_array( $value ) ) {
+			ksort( $value );
+		}
+
+		return $value;
 	}
 
 	/**
