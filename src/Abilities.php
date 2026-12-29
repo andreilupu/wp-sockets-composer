@@ -254,7 +254,7 @@ class Abilities {
 			$item += array_intersect_key( $field['rules'], array_flip( array( 'choices', 'min', 'max', 'step', 'max_length' ) ) );
 
 			if ( 'custom' === $field['kind'] ) {
-				$item['schema'] = $field['schema'];
+				$item['schema'] = $field['secret'] ? self::without_defaults( $field['schema'] ) : $field['schema'];
 			}
 
 			if ( 'repeater' === $field['kind'] ) {
@@ -372,8 +372,9 @@ class Abilities {
 
 			$failed = array();
 			foreach ( $before as $id => $value ) {
-				// A sanitizer may store the old value in another form, so what was sent counts too.
-				if ( $result['values'][ $id ] !== $value && ( $result['written'][ $id ] ?? null ) !== ( $result['storable'][ $id ] ?? null ) ) {
+				// Rows left alone already hold the old ones. A sanitizer may store the old value in
+				// another form, so what was sent counts too.
+				if ( array_key_exists( $id, $result['storable'] ) && $result['values'][ $id ] !== $value && ( $result['written'][ $id ] ?? null ) !== $result['storable'][ $id ] ) {
 					$failed[] = (string) $id;
 				}
 			}
@@ -460,7 +461,10 @@ class Abilities {
 				// Always reported as changed: saying that nothing changed would confirm a guessed value.
 				$secrets[] = (string) $id;
 			} else {
-				if ( $result['before'][ $id ] === $result['values'][ $id ] ) {
+				// Rows stored anew can read the same and still have lost keys that abilities never
+				// return. That is a change too, so that undo can put them back.
+				$anew = 'repeater' === $result['fields'][ $id ]['kind'] && array_key_exists( $id, $result['stored'] ) && ( $result['written'][ $id ] ?? null ) !== $result['stored'][ $id ];
+				if ( $result['before'][ $id ] === $result['values'][ $id ] && ! $anew ) {
 					continue;
 				}
 				$previous[ $id ] = $result['before'][ $id ];
@@ -468,7 +472,7 @@ class Abilities {
 					'before' => $result['before'][ $id ],
 					'after'  => $result['values'][ $id ],
 				);
-				// Kept for undo when it is not what was read: a repeater's rows may hold keys no child declares.
+					// Kept for undo when it is not what was read: a repeater's rows may hold keys no child declares.
 				if ( array_key_exists( $id, $result['stored'] ) && $result['stored'][ $id ] !== $result['before'][ $id ] ) {
 					$changes[ $id ]['raw'] = $result['stored'][ $id ];
 				}
@@ -501,14 +505,16 @@ class Abilities {
 	 * Write new values into a page's option, or none if one is refused.
 	 * The caller checks permission; which fields may be written is checked here.
 	 *
-	 * A field whose new value reads the same as its current one is left as it is stored: a
-	 * write would only lose what abilities do not return, such as undeclared keys in repeater rows.
+	 * A repeater whose stored rows already hold the new ones is left as it is stored: a write
+	 * would only remove what abilities do not return, the keys in its rows that no child declares.
+	 * Every other value is written, whatever the stored one reads as.
 	 *
 	 * @param string $slug       Page slug.
 	 * @param array  $new_values Field id to value in schema form.
 	 * @param array  $raw        Field id to the exact value to store in place of the checked one. Undo only.
 	 * @return array|\WP_Error Keys: storable (the fields written, in stored form), stored and written (the
-	 *                         option before and after), before and values (every readable field, likewise).
+	 *                         option before and after), before and values (every readable field, likewise),
+	 *                         fields (the definitions of the fields that may be written).
 	 */
 	private static function write( string $slug, array $new_values, array $raw = array() ) {
 		$config  = Core::instance()->get_pages()[ $slug ] ?? array();
@@ -516,7 +522,10 @@ class Abilities {
 		$visible = Fields::visible( $config, $fields );
 		$option  = Fields::option_name( $slug, $config );
 
-		$before   = self::read_values( $slug );
+		$before = self::read_values( $slug );
+		$stored = get_option( $option );
+		$stored = is_array( $stored ) ? $stored : array();
+
 		$storable = array();
 		foreach ( $new_values as $id => $value ) {
 			if ( ! isset( $visible[ $id ] ) ) {
@@ -530,12 +539,12 @@ class Abilities {
 
 			if ( array_key_exists( $id, $raw ) ) {
 				$storable[ $id ] = $raw[ $id ];
-			} elseif ( ! array_key_exists( $id, $before ) || ! self::same( Values::prepare( $visible[ $id ], $value ), $before[ $id ] ) ) {
-				// A secret is never read, so it is always written.
+			} elseif ( ! array_key_exists( $id, $stored ) || ! self::holds_rows( $visible[ $id ], $stored[ $id ], $value ) ) {
 				$storable[ $id ] = $value;
 			}
 		}
 
+		// Read again: a field's sanitizer may have stored something itself.
 		$stored = get_option( $option );
 		$stored = is_array( $stored ) ? $stored : array();
 
@@ -552,37 +561,62 @@ class Abilities {
 			'written'  => is_array( $written ) ? $written : array(),
 			'before'   => $before,
 			'values'   => self::read_values( $slug ),
+			'fields'   => $visible,
 		);
 	}
 
 	/**
-	 * Whether two values in schema form are the same, whatever the order of a row's keys.
+	 * Whether a repeater's stored rows already hold the new ones: the same rows, each with the
+	 * same value for every child, whatever the order of a row's keys and whatever else it holds.
 	 *
-	 * @param mixed $a One value.
-	 * @param mixed $b The other.
+	 * Values are compared as they are stored, never as they read: what cannot be read gives the
+	 * default, so two values that read alike can differ. A secret is never read, and a callback
+	 * of the repeater's own stores a shape that cannot be compared, so those are always written.
+	 * Rows that are written and read the same as before are recorded by apply().
+	 *
+	 * @param array $field  Field definition.
+	 * @param mixed $stored Stored value.
+	 * @param mixed $value  New value in stored form.
 	 * @return bool
 	 */
-	private static function same( $a, $b ): bool {
-		return self::sorted( $a ) === self::sorted( $b );
-	}
-
-	/**
-	 * A value with the keys of its rows in one order, at any depth. Lists keep theirs.
-	 *
-	 * @param mixed $value Value.
-	 * @return mixed
-	 */
-	private static function sorted( $value ) {
-		if ( ! is_array( $value ) ) {
-			return $value;
+	private static function holds_rows( array $field, $stored, $value ): bool {
+		if ( 'repeater' !== $field['kind'] || $field['secret'] || $field['sanitize_callback'] || $field['prepare_callback'] ) {
+			return false;
+		}
+		if ( ! is_array( $stored ) || ! is_array( $value ) || ! wp_is_numeric_array( $stored ) || count( $stored ) !== count( $value ) ) {
+			return false;
 		}
 
-		$value = array_map( array( self::class, 'sorted' ), $value );
-		if ( ! wp_is_numeric_array( $value ) ) {
-			ksort( $value );
+		$stored = array_values( $stored );
+		foreach ( array_values( $value ) as $index => $row ) {
+			$old = $stored[ $index ];
+			if ( ! is_array( $old ) || ! is_array( $row ) ) {
+				return false;
+			}
+
+			$old = array_intersect_key( $old, $field['children'] );
+			if ( array_diff_key( $old, $row ) || array_diff_key( $row, $old ) ) {
+				return false;
+			}
+
+			foreach ( $old as $id => $was ) {
+				$child = $field['children'][ $id ];
+				if ( 'repeater' === $child['kind'] ) {
+					$same = self::holds_rows( $child, $was, $row[ $id ] );
+				} elseif ( $child['sanitize_callback'] || 'custom' === $child['kind'] ) {
+					// Converting a custom value can clean it, which would hide a difference.
+					$same = $was === $row[ $id ];
+				} else {
+					// A number saved as "7" by an older version is the number 7.
+					$same = Values::cast( $child, $was ) === Values::cast( $child, $row[ $id ] );
+				}
+				if ( ! $same ) {
+					return false;
+				}
+			}
 		}
 
-		return $value;
+		return true;
 	}
 
 	/**
@@ -856,8 +890,8 @@ class Abilities {
 	 * @return array
 	 */
 	private static function value_schema( array $field, bool $output, bool $secret = false ): array {
-		$schema = $field['schema'];
 		$secret = $secret || $field['secret'];
+		$schema = $secret ? self::without_defaults( $field['schema'] ) : $field['schema'];
 
 		if ( 'repeater' === $field['kind'] ) {
 			// More rows than the limit may already be stored.
@@ -887,6 +921,40 @@ class Abilities {
 		$description = trim( $field['label'] . '. ' . $field['help'], '. ' );
 		if ( '' !== $description ) {
 			$schema['description'] = $description;
+		}
+
+		return $schema;
+	}
+
+	/**
+	 * A schema without its `default` keywords, at any depth. A property named "default" stays.
+	 *
+	 * @param array $schema JSON Schema.
+	 * @return array
+	 */
+	private static function without_defaults( array $schema ): array {
+		unset( $schema['default'] );
+
+		// Keywords that hold values, not schemas.
+		$values = array( 'enum', 'const', 'examples', 'required', 'type' );
+		// Keywords that hold schemas by name: a name is not a keyword.
+		$named = array( 'properties', 'patternProperties', 'definitions', '$defs', 'dependencies' );
+
+		foreach ( $schema as $key => $inner ) {
+			if ( ! is_array( $inner ) || in_array( $key, $values, true ) ) {
+				continue;
+			}
+
+			if ( in_array( $key, $named, true ) || wp_is_numeric_array( $inner ) ) {
+				// Each entry is a schema: by name, or in a list such as allOf.
+				foreach ( $inner as $name => $entry ) {
+					if ( is_array( $entry ) ) {
+						$schema[ $key ][ $name ] = self::without_defaults( $entry );
+					}
+				}
+			} else {
+				$schema[ $key ] = self::without_defaults( $inner );
+			}
 		}
 
 		return $schema;

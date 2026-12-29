@@ -150,7 +150,7 @@ A stored value that cannot be read back in schema form, because `prepare_callbac
 
 - Undo covers changes made through abilities, per page. Saves from the settings screen are not recorded.
 - It refuses, and changes nothing, if a value in the change has been altered since. If the old values could not be written, it returns an error and keeps the change, so it can be tried again.
-- Undo puts back the value exactly as it was stored, including keys in repeater rows that no child declares.
+- Undo writes the old value back the way any write is stored, so a `sanitize_callback` runs on it again. The exception is a value that was stored in another form than abilities read it in: an older spelling such as `"1"` for `true`, a shape that a `prepare_callback` converts, or repeater rows with keys that no child declares. Undo puts such a value back exactly as it was stored, without checking or sanitizing it again.
 - The values of secrets are never recorded, so undo cannot bring a secret back. A reset therefore leaves secrets alone unless `fields` names them.
 - A reset skips fields that already read as their default: it neither rewrites their stored value nor adds defaults for fields never saved.
 - The last 10 changes of each page are kept, also when pages share an option id (filter: `wp_sockets_history_limit`).
@@ -168,9 +168,11 @@ Two pages may share one option id: each page's abilities and undo history cover 
 - Consider leaving abilities off until the site owner switches them on: give `enabled` a closure that reads a setting of your own.
 - `only` can limit a page to `describe` and `get`.
 
-**What every signed-in user can see.** WordPress lists registered abilities, with their input and output schemas, to any user who can `read`, a subscriber included. For your pages that shows field ids, labels, help text, limits and the values of `choices`. It never shows stored values, and never the default of a secret field. Do not build `choices` or labels from private data.
+**What every signed-in user can see.** WordPress lists registered abilities, with their input and output schemas, to any user who can `read`, a subscriber included. For your pages that shows field ids, labels, help text, limits and the values of `choices`. It never shows stored values, and never the default of a secret field: a `default` keyword anywhere in a secret custom type's `schema` is left out too, also from what `describe-settings` returns. Everything else in a `schema` you write is listed as written. Do not build `choices`, labels or a `schema` from private data.
 
 **What `secret` covers.** It keeps a value out of ability results, errors and the undo history, and a write to a secret is always reported as a change, whatever was stored. It does not hide the value from the settings screen or from `/wp/v2/settings`, which return the whole option to users with `manage_options`. On pages that share an option id, mark the field on every page that declares it.
+
+**What the undo history holds.** The values before and after each change, for up to 10 changes per page, in an option that is not autoloaded and that no ability or REST route returns. Where a value was stored in another form than abilities read it in, the stored form is kept too: repeater rows with keys that abilities never return, or the full value behind a `prepare_callback` that masks it. Mark a field `secret` to keep its values out. Entries recorded before a field became `secret` stay until newer changes push them out.
 
 **Stored text.** Values are stored as typed, so a user without `unfiltered_html`, such as a site administrator on multisite, can store markup. Escape on output, or set a `sanitize_callback`.
 
@@ -184,7 +186,7 @@ Errors have stable codes: `wp_sockets_abilities_disabled`, `wp_sockets_field_exc
 
 Every page, with or without abilities, has its saves validated field by field. A field with an invalid value keeps its stored value and the save still succeeds. Values are cast to the field's type, and text is stored as typed. A socket's `sanitize_callback` runs, and a value it rejects also keeps the stored one. The callbacks of a repeater's children run too, unless the repeater has its own `sanitize_callback`, which then handles the whole value.
 
-A field of a custom type without a `schema` is not validated: it is stored as received, or as its `sanitize_callback` returns it. A key that no socket declares is stored as received, and stored keys that were not sent are kept. The same goes for a key in a repeater row that no child declares; what is not a row is dropped. Abilities do not return such row keys and refuse to write them. A write that changes the repeater replaces its rows whole and so removes them; undoing that write puts them back. A write that changes nothing, such as sending back what was read, leaves the stored value as it is.
+A field of a custom type without a `schema` is not validated: it is stored as received, or as its `sanitize_callback` returns it. A key that no socket declares is stored as received, and stored keys that were not sent are kept. The same goes for a key in a repeater row that no child declares; what is not a row is dropped. Abilities do not return such row keys and refuse to write them. A write of the rows a repeater already stores, such as sending back what was read, leaves them as they are. Any other write to the repeater replaces its rows whole and so removes such keys. It is reported as a change, also when the rows read the same as before, and undoing it puts the keys back, unless the repeater is secret: a secret's old value is never recorded. A repeater with a `sanitize_callback` or `prepare_callback` of its own is stored on every write. Every other value is written when it is sent, also when it reads the same as before.
 
 This applies only to saves through the settings REST endpoint (`/wp/v2/settings`). Your plugin's own `update_option()` calls are stored as given, except when made from a hook during such a save.
 

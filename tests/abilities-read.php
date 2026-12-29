@@ -56,7 +56,7 @@ $page( 'fx-list', true, array( $list( 'items', array( $text( 'api_key' ), $text(
 $page( 'fx-keys', true, array( $list( 'named', array( $text( 'token' ) ), $rows ), $list( 'keyed', array( $text( 'pw' ) + array( 'secret' => true ) ), $rows ), $list( 'plain', array( $text( 'c' ) ), $rows ) ), array( 'token' ) );
 $page( 'fx-empty', array(), array( $text( 'a' ) ) );
 // Defaults outside their own schema, on secret fields.
-$page( 'fx-hint', true, array( array( 'id' => 'tier', 'type' => 'select', 'choices' => array( 'a', 'b' ), 'default' => 'HIDDEN-TIER', 'secret' => true ), array( 'id' => 'pin', 'type' => 'text', 'maxLength' => 3, 'default' => 'HIDDEN-PIN', 'secret' => true ), array( 'id' => 'safe', 'type' => 'repeater', 'children' => array( array( 'id' => 'code', 'type' => 'text', 'maxLength' => 3, 'default' => 'HIDDEN-CODE' ), $text( 'pw' ) + array( 'secret' => true ) ) ), array( 'id' => 'open', 'type' => 'select', 'choices' => array( 'a', 'b' ), 'default' => 'SHOWN' ) ) );
+$page( 'fx-hint', true, array( array( 'id' => 'token', 'type' => 'fx_token', 'secret' => true, 'schema' => array( 'type' => 'object', 'default' => array( 'k' => 'HIDDEN-OBJ' ), 'properties' => array( 'k' => array( 'type' => 'string', 'default' => 'HIDDEN-PROP' ), 'default' => array( 'type' => 'string' ) ), 'allOf' => array( array( 'default' => 'HIDDEN-ALLOF' ) ), 'not' => array( 'default' => 'HIDDEN-NOT' ), 'definitions' => array( 'x' => array( 'type' => 'array', 'items' => array( array( 'default' => 'HIDDEN-ITEM' ) ) ) ) ) ), array( 'id' => 'tier', 'type' => 'select', 'choices' => array( 'a', 'b' ), 'default' => 'HIDDEN-TIER', 'secret' => true ), array( 'id' => 'pin', 'type' => 'text', 'maxLength' => 3, 'default' => 'HIDDEN-PIN', 'secret' => true ), array( 'id' => 'safe', 'type' => 'repeater', 'children' => array( array( 'id' => 'code', 'type' => 'text', 'maxLength' => 3, 'default' => 'HIDDEN-CODE' ), $text( 'pw' ) + array( 'secret' => true ) ) ), array( 'id' => 'open', 'type' => 'select', 'choices' => array( 'a', 'b' ), 'default' => 'SHOWN' ) ) );
 
 fx_reset();
 $pages = Core::instance()->get_pages();
@@ -75,6 +75,8 @@ check( 'get is readonly and in REST', true === $ann['readonly'] && true === $get
 check( 'abilities are public, unless the page opts out', true === $get->get_meta_item( 'public' ) && false === wp_get_ability( 'fx-typo/get-settings' )->get_meta_item( 'public' ) && true === wp_get_ability( 'fx-typo/get-settings' )->get_meta_item( 'show_in_rest' ) );
 $listed = wp_json_encode( array_map( function ( $a ) { return array( $a->get_input_schema(), $a->get_output_schema(), $a->get_description() ); }, array_values( preg_grep( '#^fx-hint/#', $all ) ? array_filter( wp_get_abilities(), function ( $a ) { return 0 === strpos( $a->get_name(), 'fx-hint/' ); } ) : array() ) ) );
 check( "a secret field's default is not in what the listing shows", false !== strpos( $listed, 'SHOWN' ) && false === strpos( $listed, 'HIDDEN' ) );
+check( "nor in what describe returns", false === strpos( wp_json_encode( wp_get_ability( 'fx-hint/describe-settings' )->execute( array() ) ), 'HIDDEN' ) );
+check( 'a property named default stays in a secret custom schema', false !== strpos( $listed, '"default":{"type":"string"' ) );
 $r = wp_get_ability( 'fx-hint/update-settings' )->execute( array( 'values' => array( 'tier' => '', 'pin' => 'abc' ) ) );
 check( 'such a secret can still be cleared and written', ! is_wp_error( $r ) && array( 'tier', 'pin' ) === $r['changed'] );
 delete_option( 'fx-hint' );

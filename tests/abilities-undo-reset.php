@@ -43,6 +43,31 @@ $page(
 			'type'              => 'text',
 			'sanitize_callback' => 'strtoupper',
 		),
+		// Callbacks of its own: the stored shape is the plugin's business.
+		array(
+			'id'                => 'list',
+			'type'              => 'repeater',
+			'children'          => array(
+				array(
+					'id'   => 'name',
+					'type' => 'text',
+				),
+			),
+			'sanitize_callback' => function ( $rows ) {
+				return $rows;
+			},
+			'prepare_callback'  => function ( $stored ) {
+				return $stored;
+			},
+		),
+		// Stored in a form that nothing turns back: it always reads as the default.
+		array(
+			'id'                => 'onoff',
+			'type'              => 'checkbox',
+			'sanitize_callback' => function ( $value ) {
+				return $value ? 'yes' : 'no';
+			},
+		),
 	)
 );
 $page( 'fx-pair-b', 'b', array( array( 'id' => 'other', 'type' => 'text' ) ) );
@@ -219,6 +244,45 @@ $r = $up->execute( array( 'values' => array( 'rows' => array( array( 'name' => '
 check( 'a real change replaces the rows whole', ! is_wp_error( $r ) && array( 'rows' ) === $r['changed'] && array( array( 'name' => 'b', 'qty' => 2 ) ) === get_option( 'fx_basic_settings' )['rows'] );
 $r = $undo->execute( array() );
 check( 'undo brings back undeclared row keys', ! is_wp_error( $r ) && array( 'rows' ) === $r['restored'] && $read === $r['values']['rows'] && $raw === get_option( 'fx_basic_settings' )['rows'] );
+// Only rows that are stored as they read are left alone.
+$legacy = array(
+	array(
+		'name'  => 'a',
+		'qty'   => '1',
+		'extra' => 'keep',
+	),
+);
+fx_seed( 'fx_basic_settings', array( 'rows' => $legacy ) );
+$r = $up->execute( array( 'values' => array( 'rows' => $read ) ) );
+check( 'rows stored in another spelling are left alone too', ! is_wp_error( $r ) && array() === $r['changed'] && $legacy === get_option( 'fx_basic_settings' )['rows'] );
+fx_seed(
+	'fx_basic_settings',
+	array(
+		'rows' => array(
+			array(
+				'name'  => 'a',
+				'qty'   => 'many',
+				'extra' => 'keep',
+			),
+		),
+	)
+);
+$odd = get_option( 'fx_basic_settings' )['rows'];
+$bad = wp_get_ability( $ns . 'get-settings' )->execute( array() )['values']['rows'];
+$r   = $up->execute( array( 'values' => array( 'rows' => $bad ) ) );
+check( 'rows holding a value that cannot be read are replaced by what was read', ! is_wp_error( $r ) && $bad === get_option( 'fx_basic_settings' )['rows'] );
+check( 'rows stored anew are a change, though they read the same', ! is_wp_error( $r ) && array( 'rows' ) === $r['changed'] && $bad === $r['values']['rows'] && 1 === count( (array) get_option( $history ) ) );
+$r = $undo->execute( array() );
+check( 'and undo puts them back as they were stored', ! is_wp_error( $r ) && array( 'rows' ) === $r['restored'] && $odd === get_option( 'fx_basic_settings' )['rows'] );
+fx_reset();
+
+// A write is stored whatever the stored value reads as: reading falls back to the default.
+fx_seed( 'fx_basic_settings', array( 'mode' => 'gone' ) );
+$r = $up->execute( array( 'values' => array( 'mode' => 'a' ) ) );
+check( 'a stored value that cannot be read is replaced by a write of the default', ! is_wp_error( $r ) && 'a' === $r['values']['mode'] && 'a' === get_option( 'fx_basic_settings' )['mode'] );
+fx_reset();
+$r = $up->execute( array( 'values' => array( 'title' => 'Hello' ) ) );
+check( 'a default written on purpose is stored', ! is_wp_error( $r ) && array() === $r['changed'] && array( 'title' => 'Hello' ) === get_option( 'fx_basic_settings' ) && false === get_option( $history ) );
 fx_reset();
 
 // Two pages sharing one option.
@@ -234,6 +298,35 @@ fx_seed( 'fx_pair', array( 'code' => 'old' ) );
 wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'code' => 'new' ) ) );
 $r = wp_get_ability( 'fx-pair/a-undo-settings-change' )->execute( array() );
 check( 'undo accepts what the sanitizer makes of the old value', ! is_wp_error( $r ) && array( 'code' ) === $r['restored'] && 'OLD' === get_option( 'fx_pair' )['code'] );
+delete_option( 'fx_pair' );
+delete_option( 'fx_pair_wp_sockets_history' );
+// The sanitizer turns the old value into the current one: there is nothing left to write.
+fx_seed( 'fx_pair', array( 'code' => 'abc' ) );
+$r = wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'code' => 'ABC' ) ) );
+check( 'a change that only the sanitizer makes is recorded', ! is_wp_error( $r ) && array( 'code' ) === $r['changed'] );
+$r = wp_get_ability( 'fx-pair/a-undo-settings-change' )->execute( array() );
+check( 'undo is not stuck where the sanitizer maps the old value onto the current one', ! is_wp_error( $r ) && array( 'code' ) === $r['restored'] && array() === get_option( 'fx_pair_wp_sockets_history' ) );
+delete_option( 'fx_pair' );
+delete_option( 'fx_pair_wp_sockets_history' );
+$kept = array(
+	array(
+		'name'  => 'a',
+		'extra' => 'keep',
+	),
+);
+fx_seed( 'fx_pair', array( 'list' => $kept ) );
+$seen = wp_get_ability( 'fx-pair/a-get-settings' )->execute( array() )['values']['list'];
+$r    = wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'list' => $seen ) ) );
+check( 'a repeater with callbacks of its own is always stored, and that is recorded', array( array( 'name' => 'a' ) ) === $seen && ! is_wp_error( $r ) && array( 'list' ) === $r['changed'] && $seen === get_option( 'fx_pair' )['list'] );
+$r = wp_get_ability( 'fx-pair/a-undo-settings-change' )->execute( array() );
+check( 'so undo brings its undeclared row keys back', ! is_wp_error( $r ) && array( 'list' ) === $r['restored'] && $kept === get_option( 'fx_pair' )['list'] );
+$r = wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'list' => $seen ) ) );
+$r = wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'list' => $seen ) ) );
+check( 'storing the same rows again is no change', ! is_wp_error( $r ) && array() === $r['changed'] && 1 === count( (array) get_option( 'fx_pair_wp_sockets_history' ) ) );
+delete_option( 'fx_pair' );
+delete_option( 'fx_pair_wp_sockets_history' );
+$r = wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'onoff' => true ) ) );
+check( 'a write is stored where its stored form cannot be read back', ! is_wp_error( $r ) && 'yes' === ( get_option( 'fx_pair' )['onoff'] ?? null ) );
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
 
