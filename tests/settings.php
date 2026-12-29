@@ -26,6 +26,12 @@ check( 'a key no socket declares is stored as received', 'x' === ( $o['evil'] ??
 check( 'legacy stored key kept', 'keep me' === $o['legacy_key'] );
 check( 'schema-less custom type stored as received', array( 'any' => 'thing' ) === $o['blob'] );
 check( 'what is not a row is dropped, a row key no child declares is kept', array( array( 'name' => 'n', 'qty' => 2, 'junk' => 1 ) ) === $o['rows'] );
+// Core matches a route that ends in a newline too, so such a save must not skip the checks.
+$r = new WP_REST_Request( 'POST', "/wp/v2/settings\n" );
+$r->set_body_params( array( 'fx_basic_settings' => array( 'count' => 99, 'mode' => 'zzz', 'title' => 'By newline' ) ) );
+$res = rest_do_request( $r );
+$o   = get_option( 'fx_basic_settings' );
+check( 'a route ending in a newline is sanitized too', 200 === $res->get_status() && 'By newline' === $o['title'] && 4 === $o['count'] && 'b' === $o['mode'] && 'keep me' === $o['legacy_key'] );
 fx_seed( 'fx_basic_settings', 'corrupted string' );
 $res = fx_save( 'fx_basic_settings', array( 'title' => 'Fresh' ) );
 check( 'non-array stored option treated as empty', 200 === $res->get_status() && array( 'title' => 'Fresh' ) === get_option( 'fx_basic_settings' ) );

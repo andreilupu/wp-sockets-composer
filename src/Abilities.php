@@ -457,10 +457,7 @@ class Abilities {
 		foreach ( array_keys( $result['storable'] ) as $id ) {
 			// Only a readable field has a value here.
 			if ( ! array_key_exists( $id, $result['values'] ) ) {
-				// Never read back, so compare what is stored.
-				if ( ( $result['stored'][ $id ] ?? null ) === ( $result['written'][ $id ] ?? null ) ) {
-					continue;
-				}
+				// Always reported as changed: saying that nothing changed would confirm a guessed value.
 				$secrets[] = (string) $id;
 			} else {
 				if ( $result['before'][ $id ] === $result['values'][ $id ] ) {
@@ -855,10 +852,12 @@ class Abilities {
 	 *
 	 * @param array $field  Field definition.
 	 * @param bool  $output Whether the value is one read from storage.
+	 * @param bool  $secret Whether the field is inside one that is secret as a whole.
 	 * @return array
 	 */
-	private static function value_schema( array $field, bool $output ): array {
+	private static function value_schema( array $field, bool $output, bool $secret = false ): array {
 		$schema = $field['schema'];
+		$secret = $secret || $field['secret'];
 
 		if ( 'repeater' === $field['kind'] ) {
 			// More rows than the limit may already be stored.
@@ -866,12 +865,16 @@ class Abilities {
 				unset( $schema['maxItems'] );
 			}
 			foreach ( $field['children'] as $id => $child ) {
-				$schema['items']['properties'][ $id ] = self::value_schema( $child, $output );
+				$schema['items']['properties'][ $id ] = self::value_schema( $child, $output, $secret );
 			}
 		}
 
 		$accepted = array( $schema );
 		foreach ( Values::always_valid( $field ) as $value ) {
+			// Every signed-in user can list abilities and their schemas, so a secret's default stays out.
+			if ( $secret && ! in_array( $value, array( null, '' ), true ) ) {
+				continue;
+			}
 			$only = self::only_schema( $value );
 			if ( is_wp_error( rest_validate_value_from_schema( $value, $schema, $field['id'] ) ) && ! in_array( $only, $accepted, true ) ) {
 				$accepted[] = $only;

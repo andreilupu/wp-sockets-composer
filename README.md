@@ -93,7 +93,7 @@ wp_sockets_register_page( 'my-plugin-settings', [
 ### Config keys
 
 - `abilities`: `false`, an empty array or absent registers nothing. `true` registers all five abilities with default names. A non-empty array switches them on too, and takes:
-  - `enabled`: a boolean, or a callable returning one. Default `true`.
+  - `enabled`: a boolean, or a callable returning one. Default `true`. For a callable, pass a closure. A string that names a function is called as well, so never pass a stored value here: cast it to a boolean first.
   - `namespace`: the part before the slash. Default: the page's option id (`id`, else the slug), lowercased, with anything but `a-z0-9` turned into dashes.
   - `prefix`: put before each ability's name, for several pages in one namespace.
   - `only`: which to register, out of `describe`, `get`, `update`, `undo`, `reset`.
@@ -156,6 +156,23 @@ A stored value that cannot be read back in schema form, because `prepare_callbac
 - The last 10 changes of each page are kept, also when pages share an option id (filter: `wp_sockets_history_limit`).
 
 Two pages may share one option id: each page's abilities and undo history cover that page's fields only.
+
+### Security
+
+**Who can call them.** A caller needs the page's `capability` and `manage_options`, the same as saving the settings screen. Abilities act as the signed-in user, over REST with an application password or a cookie and nonce.
+
+**What an AI client can do.** With `abilities` on, an AI client connected as an administrator can change every field you did not exclude. Text the client reads on the way, such as a page, a comment or an email, can try to steer it. So decide per field:
+
+- Exclude fields where a wrong value does damage outside your plugin: values printed as HTML, CSS or JavaScript, URLs used for redirects or remote requests, email recipients, roles and capabilities, payment and licence data.
+- Mark credentials `secret`. Only a `password` field in a `dataform` is secret by default; an API key in a `text` field is returned by `get-settings` unless you mark it.
+- Consider leaving abilities off until the site owner switches them on: give `enabled` a closure that reads a setting of your own.
+- `only` can limit a page to `describe` and `get`.
+
+**What every signed-in user can see.** WordPress lists registered abilities, with their input and output schemas, to any user who can `read`, a subscriber included. For your pages that shows field ids, labels, help text, limits and the values of `choices`. It never shows stored values, and never the default of a secret field. Do not build `choices` or labels from private data.
+
+**What `secret` covers.** It keeps a value out of ability results, errors and the undo history, and a write to a secret is always reported as a change, whatever was stored. It does not hide the value from the settings screen or from `/wp/v2/settings`, which return the whole option to users with `manage_options`. On pages that share an option id, mark the field on every page that declares it.
+
+**Stored text.** Values are stored as typed, so a user without `unfiltered_html`, such as a site administrator on multisite, can store markup. Escape on output, or set a `sanitize_callback`.
 
 ### Errors
 

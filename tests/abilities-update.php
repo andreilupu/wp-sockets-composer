@@ -96,8 +96,11 @@ check( 'secret written but never returned', ! is_wp_error( $r ) && 'S3' === get_
 $h = get_option( 'fx_basic_settings_wp_sockets_history' );
 check( 'two entries, secret recorded by id only', 2 === count( $h ) && array( 'api_key' ) === end( $h )['secrets'] && array() === end( $h )['changes'] && false === strpos( wp_json_encode( $h ), 'S3' ) );
 $before = count( $h );
-$r      = $up->execute( array( 'values' => array( 'title' => 'New', 'api_key' => 'S3' ) ) );
+$r      = $up->execute( array( 'values' => array( 'title' => 'New' ) ) );
 check( 'no-op change records nothing', ! is_wp_error( $r ) && array() === $r['changed'] && array() === $r['previous'] && $before === count( get_option( 'fx_basic_settings_wp_sockets_history' ) ) );
+// Whether the value was already stored must not show: that would let a caller test guesses.
+$r = $up->execute( array( 'values' => array( 'api_key' => 'S3' ) ) );
+check( 'a secret written with its stored value still counts as changed', ! is_wp_error( $r ) && array( 'api_key' ) === $r['changed'] && $before + 1 === count( get_option( 'fx_basic_settings_wp_sockets_history' ) ) );
 for ( $i = 0; $i < 12; $i++ ) {
 	$up->execute( array( 'values' => array( 'notes' => "n$i" ) ) );
 }

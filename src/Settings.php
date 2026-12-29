@@ -41,7 +41,7 @@ class Settings {
 	 * @return mixed The response, unchanged.
 	 */
 	public static function open_request( $response, $handler, $request ) {
-		if ( self::is_settings_request( $request ) ) {
+		if ( self::is_settings_request( $request, $handler ) ) {
 			++self::$requests;
 		}
 
@@ -58,7 +58,7 @@ class Settings {
 	 * @return mixed The response, unchanged.
 	 */
 	public static function close_request( $response, $handler, $request ) {
-		if ( self::$requests && self::is_settings_request( $request ) && ! --self::$requests ) {
+		if ( self::$requests && self::is_settings_request( $request, $handler ) && ! --self::$requests ) {
 			self::$results = array();
 		}
 
@@ -66,13 +66,21 @@ class Settings {
 	}
 
 	/**
-	 * Whether a request is for the settings endpoint. Core matches routes without regard to case.
+	 * Whether a request is handled by the settings endpoint.
+	 * The handler tells, whatever the route was written as. The route is checked as well, with
+	 * core's own pattern: it ignores case, and its `$` also matches before a final newline.
 	 *
 	 * @param \WP_REST_Request $request Request.
+	 * @param mixed            $handler Route handler.
 	 * @return bool
 	 */
-	private static function is_settings_request( $request ): bool {
-		return 0 === strcasecmp( untrailingslashit( $request->get_route() ), '/wp/v2/settings' );
+	private static function is_settings_request( $request, $handler ): bool {
+		$callback = is_array( $handler ) ? ( $handler['callback'] ?? null ) : null;
+		if ( is_array( $callback ) && ( $callback[0] ?? null ) instanceof \WP_REST_Settings_Controller ) {
+			return true;
+		}
+
+		return 1 === preg_match( '@^/wp/v2/settings$@i', untrailingslashit( (string) $request->get_route() ) );
 	}
 
 	/**
