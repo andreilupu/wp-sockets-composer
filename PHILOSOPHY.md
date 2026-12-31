@@ -25,6 +25,22 @@ In the WordPress ecosystem, plugins often conflict. WP Sockets is architected to
 - **Scope Styles**: CSS is namespaced to avoid bleeding into other admin areas.
 - **Handle Multi-Tenancy**: Multiple plugins can use the library simultaneously without stepping on each other's toes.
 
+## What the framework promises
+
+These four hold for every part of WP Sockets. A change that breaks one of them is a bug in the design.
+
+### 1. The JavaScript package stands alone
+A developer who wants only the screen, and codes their own way of storing values, installs `wp-sockets-js` and uses it. The stores it ships are examples; a plugin can define its own.
+
+### 2. The Composer package is drop-in
+A developer who does not want to deal with saving drops the package into their plugin, writes a config, and uses it as it is. Saving, validation and the stored format are the package's job, and they follow one written standard (see "Stored format" in the README).
+
+### 3. Plugins do not break each other
+Several plugins can use the framework at once, also in different versions, without one changing how another behaves.
+
+### 4. Use what WordPress already has
+DataViews and DataForms are part of the core vision. Wherever WordPress or its ecosystem already offers a tool (components, data stores, REST schemas, sanitizers, the Settings and Abilities APIs), the framework uses it instead of building its own.
+
 ## Architecture
 
 - **`wp-sockets-js`**: The React core, providing the component library and runtime.
