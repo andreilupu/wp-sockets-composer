@@ -339,7 +339,9 @@ class Fields {
 				return isset( $socket[ $key ] );
 			}
 		);
-		if ( $custom && $limits ) {
+		// Only for a built-in type name: a plugin's own type may use these keys for its control.
+		$named_builtin = isset( self::TYPE_ALIASES[ $type ] ) || in_array( $type, array( 'text', 'textarea', 'number', 'checkbox', 'select', 'repeater' ), true );
+		if ( $custom && $named_builtin && $limits ) {
 			self::notice( sprintf( 'Page "%s": the "schema" of the field "%s" decides what is valid, so these keys are ignored when a value is checked: %s.', $around['page'], $id, implode( ', ', $limits ) ) );
 		}
 

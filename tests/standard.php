@@ -236,6 +236,7 @@ $page(
 		$text( 'both', array( 'maxLength' => 2, 'min' => 0, 'schema' => array( 'type' => 'string' ) ) ),
 		$text( 'only_schema', array( 'schema' => array( 'type' => 'string' ) ) ),
 		$text( 'only_limit', array( 'maxLength' => 2, 'schema' => array() ) ),
+		array( 'id' => 'slider', 'type' => 'fx_slider', 'min' => 0, 'max' => 10, 'step' => 2, 'schema' => array( 'type' => 'integer' ) ),
 	)
 );
 $read_limits = function () {
@@ -245,6 +246,7 @@ $read_limits = function () {
 $before = count( $reported );
 $read_limits();
 $said = array_map( 'html_entity_decode', array_slice( $reported, $before ) );
+check( 'a custom type may use those keys for its own control', array() === array_filter( $said, function ( $m ) { return false !== strpos( $m, '"slider"' ); } ) );
 check( 'limits beside a schema are reported once, for that field only', 1 === count( $said ) && false !== strpos( $said[0], '"both"' ) && false !== strpos( $said[0], ': min, maxLength.' ) );
 check( 'and the schema wins', true === wp_sockets_validate_settings( 'fx-limits', array( 'both' => 'longer' ) ) && is_wp_error( wp_sockets_validate_settings( 'fx-limits', array( 'only_limit' => 'longer' ) ) ) );
 $page( 'fx-notes-b', array( array( 'type' => 'text' ), $text( 'twice' ), $text( 'twice' ) ) );
