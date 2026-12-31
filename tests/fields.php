@@ -171,17 +171,36 @@ $form = array(
 		),
 	),
 );
-$d    = Fields::from_page( $form );
-$dv   = Fields::visible( $form, $d );
-foreach ( $native as $type => $expected ) {
-	$field = $d[ 'f_' . $type ];
-	check(
-		"dataform {$type} is built in",
-		true === $field['known'] && $expected[0] === $field['schema'] && $expected[1] === $field['default'] && ( 'password' === $type ) === $field['secret'] && isset( $dv[ 'f_' . $type ] )
-	);
+// Where the socket sits makes no difference.
+$rows   = array( 'sockets' => array( $repeater( 'rows', $children ) ) );
+$places = array(
+	'in a dataform'       => Fields::from_page( $form ),
+	'at the top level'    => Fields::from_page( array( 'sockets' => $children ) ),
+	'in a group'          => Fields::from_page( array( 'sockets' => array( array( 'type' => 'group', 'children' => $children ) ) ) ),
+	'in a tab'            => Fields::from_page( array( 'sockets' => array( array( 'id' => 'tab', 'children' => $children ) ) ) ),
+	'in a repeater'       => Fields::from_page( $rows )['rows']['children'],
+);
+foreach ( $places as $place => $d ) {
+	$dv = Fields::visible( array(), $d );
+	foreach ( $native as $type => $expected ) {
+		$field = $d[ 'f_' . $type ];
+		check(
+			"{$type} is built in {$place}",
+			true === $field['known'] && $expected[0] === $field['schema'] && $expected[1] === $field['default'] && ( 'password' === $type ) === $field['secret'] && isset( $dv[ 'f_' . $type ] )
+		);
+	}
 }
-$outside = Fields::from_page( array( 'sockets' => $children ) );
-check( 'the same type outside a dataform is custom', false === $outside['f_color']['known'] && false === $outside['f_integer']['known'] );
+$whole = Fields::from_page( $rows );
+check( 'a password child makes its repeater secret, and abilities may write it', true === $whole['rows']['secret'] && isset( Fields::visible( $rows, $whole )['rows'] ) );
+
+// A schema of its own makes a socket a custom type, whatever the type is called.
+$own = array( 'type' => 'object' );
+foreach ( array( 'color', 'text', 'select', 'repeater' ) as $type ) {
+	$field = Fields::from_page( array( 'sockets' => array( array( 'id' => 'x', 'type' => $type, 'schema' => $own, 'children' => array( $name ) ) ) ) )['x'];
+	check( "a {$type} with its own schema is custom", 'custom' === $field['kind'] && $own === $field['schema'] && true === $field['known'] && array() === $field['children'] && array() === $field['default'] );
+}
+check( 'a password with its own schema is still secret by default', true === Fields::from_page( array( 'sockets' => array( array( 'id' => 'x', 'type' => 'password', 'schema' => $own ) ) ) )['x']['secret'] );
+check( 'names used internally are still custom types', false === Fields::from_page( array( 'sockets' => array( array( 'id' => 'x', 'type' => 'string' ) ) ) )['x']['known'] );
 $children[7]['secret'] = false;
 $form['sockets'][0]['children'] = $children;
 check( 'a password can opt out of being secret', 'password' === $children[7]['type'] && false === Fields::from_page( $form )['f_password']['secret'] );
@@ -253,10 +272,11 @@ $hush   = array(
 		$box( 'deep', array( array( 'type' => 'group', 'children' => array( array( 'id' => 'low' ) ) ) ), $schema ),
 		$box( 'keyed', array( $name, $box( 'in', array( array( 'secret' => true ) ) ) ), $schema ),
 		$box( 'form', array( array( 'type' => 'dataform', 'children' => array( array( 'id' => 'pw', 'type' => 'password' ) ) ) ), $schema ),
+		$box( 'locked', array( array( 'id' => 'pw2', 'type' => 'password' ) ), $schema ),
 		$box( 'plain', array( $name ), $schema ),
 	),
 );
 $q      = Fields::from_page( $hush );
-check( 'a child named in the exclusions excludes the custom field, at any depth', array( 'keyed', 'form', 'plain' ) === array_keys( Fields::visible( $hush, $q ) ) && array( 'named', 'deep' ) === Fields::excluded_by_child( $hush, $q ) && array() === Fields::unknown_exclusions( $hush ) );
-check( 'a secret child makes the custom field secret, at any depth', true === $q['keyed']['secret'] && true === $q['form']['secret'] && false === $q['plain']['secret'] );
+check( 'a child named in the exclusions excludes the custom field, at any depth', array( 'keyed', 'form', 'locked', 'plain' ) === array_keys( Fields::visible( $hush, $q ) ) && array( 'named', 'deep' ) === Fields::excluded_by_child( $hush, $q ) && array() === Fields::unknown_exclusions( $hush ) );
+check( 'a secret child makes the custom field secret, at any depth', true === $q['keyed']['secret'] && true === $q['form']['secret'] && true === $q['locked']['secret'] && false === $q['plain']['secret'] );
 finish();

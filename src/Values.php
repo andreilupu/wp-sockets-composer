@@ -241,7 +241,7 @@ class Values {
 	}
 
 	/**
-	 * Sanitize a string field of a dataform by what it holds.
+	 * Sanitize a string field, such as an email, by what it holds.
 	 *
 	 * @param string $type  Socket type.
 	 * @param string $value Value.

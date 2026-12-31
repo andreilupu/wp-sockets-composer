@@ -22,23 +22,23 @@ class Fields {
 	const CONTAINERS = array( 'group', 'dataform' );
 
 	/**
-	 * Types a dataform renders itself, mapped to the type each one behaves as.
-	 * The `dataform:` targets cannot collide with a socket type used elsewhere.
+	 * Further built-in types, mapped to what each one behaves as.
+	 * The `builtin:` targets are not types themselves: a socket type `string` is a custom one.
 	 *
 	 * @var array
 	 */
-	const DATAFORM_TYPES = array(
+	const TYPE_ALIASES = array(
 		'toggle'      => 'checkbox',
 		'boolean'     => 'checkbox',
 		'radio'       => 'select',
 		'toggleGroup' => 'select',
-		'integer'     => 'dataform:integer',
-		'email'       => 'dataform:string',
-		'url'         => 'dataform:string',
-		'password'    => 'dataform:string',
-		'color'       => 'dataform:string',
-		'date'        => 'dataform:string',
-		'datetime'    => 'dataform:string',
+		'integer'     => 'builtin:integer',
+		'email'       => 'builtin:string',
+		'url'         => 'builtin:string',
+		'password'    => 'builtin:string',
+		'color'       => 'builtin:string',
+		'date'        => 'builtin:string',
+		'datetime'    => 'builtin:string',
 	);
 
 	/**
@@ -50,7 +50,6 @@ class Fields {
 		'page'      => '',
 		'ancestors' => array(),
 		'group'     => '',
-		'dataform'  => false,
 		'secret'    => false,
 	);
 
@@ -257,8 +256,8 @@ class Fields {
 	 * @param mixed    $sockets    Socket list.
 	 * @param array    $around     What the sockets are in. Keys: page (its title, for notices),
 	 *                             ancestors (ids of the containers),
-	 *                             group (label of the nearest one), dataform (whether a dataform
-	 *                             renders the sockets), secret (whether a container is secret).
+	 *                             group (label of the nearest one),
+	 *                             secret (whether a container is secret).
 	 * @param array    $fields     Definitions collected so far.
 	 * @param string[] $containers Container ids collected so far.
 	 */
@@ -289,7 +288,6 @@ class Fields {
 						'page'      => $around['page'],
 						'ancestors' => $ancestors,
 						'group'     => (string) ( $socket['label'] ?? '' ),
-						'dataform'  => 'dataform' === $type || ( 'group' === $type && $around['dataform'] ),
 						'secret'    => ! empty( $socket['secret'] ?? $around['secret'] ),
 					),
 					$fields,
@@ -329,9 +327,11 @@ class Fields {
 			'ids'    => array(),
 			'secret' => false,
 		);
-		$behaves  = $around['dataform'] ? self::DATAFORM_TYPES[ $type ] ?? $type : $type;
-		// The built-in a field behaves as. A dataform type may share its name with a custom one.
-		$kind = str_replace( 'dataform:', '', $behaves );
+		// A schema of its own makes a socket a custom one, whatever its type is called.
+		$custom  = is_array( $socket['schema'] ?? null );
+		$behaves = $custom ? 'custom' : self::TYPE_ALIASES[ $type ] ?? $type;
+		// The built-in a field behaves as.
+		$kind = str_replace( 'builtin:', '', $behaves );
 
 		switch ( $behaves ) {
 			case 'text':
@@ -345,7 +345,7 @@ class Fields {
 				break;
 
 			case 'number':
-			case 'dataform:integer':
+			case 'builtin:integer':
 				$schema = array( 'type' => 'number' === $behaves ? 'number' : 'integer' );
 				if ( isset( $socket['min'] ) ) {
 					$rules['min']      = $socket['min'];
@@ -361,7 +361,7 @@ class Fields {
 				$empty = null;
 				break;
 
-			case 'dataform:string':
+			case 'builtin:string':
 				$schema = array( 'type' => 'string' );
 				$empty  = '';
 				break;
@@ -388,7 +388,7 @@ class Fields {
 
 			default:
 				$kind   = 'custom';
-				$known  = isset( $socket['schema'] ) && is_array( $socket['schema'] );
+				$known  = $custom;
 				$schema = $known ? $socket['schema'] : array();
 				$empty  = self::empty_value( $schema['type'] ?? null );
 				$inner  = self::look_inside( $socket['children'] ?? array() );
@@ -396,7 +396,7 @@ class Fields {
 
 		// The value is read and replaced whole, so one secret anywhere in it makes the field write-only.
 		// A password is secret unless its socket says otherwise.
-		$secret = ! empty( $socket['secret'] ?? ( $around['secret'] || ( 'password' === $type && $around['dataform'] ) ) ) || $inner['secret'] || in_array( true, array_column( $children, 'secret' ), true );
+		$secret = ! empty( $socket['secret'] ?? ( $around['secret'] || 'password' === $type ) ) || $inner['secret'] || in_array( true, array_column( $children, 'secret' ), true );
 
 		return array(
 			'id'                => $id,
@@ -442,11 +442,10 @@ class Fields {
 	 * The ids in a custom type's children, at any depth, and whether one of them is secret.
 	 * What the children mean is unknown, so they get no definitions and no notices.
 	 *
-	 * @param mixed $sockets  Children.
-	 * @param bool  $dataform Whether a dataform renders them.
+	 * @param mixed $sockets Children.
 	 * @return array Keys: ids (strings), secret (bool).
 	 */
-	private static function look_inside( $sockets, bool $dataform = false ): array {
+	private static function look_inside( $sockets ): array {
 		$ids    = array();
 		$secret = false;
 
@@ -455,14 +454,13 @@ class Fields {
 				continue;
 			}
 
-			$type = $socket['type'] ?? '';
 			if ( isset( $socket['id'] ) && is_scalar( $socket['id'] ) ) {
 				$ids[] = (string) $socket['id'];
 			}
 
-			$inner  = self::look_inside( $socket['children'] ?? array(), 'dataform' === $type || ( 'group' === $type && $dataform ) );
+			$inner  = self::look_inside( $socket['children'] ?? array() );
 			$ids    = array_merge( $ids, $inner['ids'] );
-			$secret = $secret || $inner['secret'] || ! empty( $socket['secret'] ?? ( $dataform && 'password' === $type ) );
+			$secret = $secret || $inner['secret'] || ! empty( $socket['secret'] ?? ( 'password' === ( $socket['type'] ?? '' ) ) );
 		}
 
 		return array(
