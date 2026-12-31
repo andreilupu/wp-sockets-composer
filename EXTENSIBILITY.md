@@ -59,6 +59,8 @@ In your PHP configuration:
 
 Data Helpers manage how data is fetched and saved. By default, the library uses `useOptionDataHelper` which saves to the WordPress Options API. You can override this to save to User Meta, Custom Tables, or external APIs.
 
+If you bring your own store, set the page's `store` in PHP to a name of your own, such as `'store' => 'my_table'`. The PHP package then registers no setting, sanitizer or abilities for the page. Your store may save in any form. To use the package's rules in it, see [Helpers for a store of your own](README.md#helpers-for-a-store-of-your-own).
+
 ### Overriding the Data Helper
 
 **Filter Hook:** `sockets_data_helper_{appId}`
@@ -117,7 +119,7 @@ The PHP library knows nothing about a custom type, so abilities leave the field 
 ]
 ```
 
-With a `schema`, saves from the settings screen are validated against it too; without one, nothing is validated. `sanitize_callback` runs in both cases, and what it returns is stored; if it returns `null` or a `WP_Error`, the field keeps its stored value. Without a `sanitize_callback` the value is stored as received, and strings are not stripped of HTML.
+With a `schema`, saves from the settings screen are validated against it too; without one, nothing is validated. `sanitize_callback` runs in both cases, and what it returns is stored; if it returns `null` or a `WP_Error`, the field keeps its stored value. Without a `sanitize_callback` the value is stored as received: strings are not stripped of HTML, unlike those of `text` and `textarea` fields.
 
 A socket of a custom type is one field, also when it has `children`. The package cannot know whether they are fields the type renders or the shape of the rows it stores, so it does not treat them as fields of the page:
 
