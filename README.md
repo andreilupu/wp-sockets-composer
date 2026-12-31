@@ -139,7 +139,7 @@ A `number` or `integer` can always be set to `null`, and a `select` or `radio` t
 |---|---|
 | `secret` | `true` makes the field write-only through abilities: they can change it, never read it. The settings REST endpoint (`/wp/v2/settings`) still returns the value to users with `manage_options`. A repeater or custom type with a secret child is write-only as a whole. On a container it applies to every field inside that does not set its own. A `password` field of a `dataform` is secret by default: set `false` to make it readable. |
 | `schema` | JSON Schema of a custom type's value. See [EXTENSIBILITY.md](EXTENSIBILITY.md). |
-| `sanitize_callback` | Replaces the built-in sanitizer, on ability writes and settings-screen saves. Receives the value in schema form and returns the form to store; return `null` or a `WP_Error` to reject it. A repeater's own callback must return rows that match its schema; another stored shape is possible for each child, or for a field that is not a repeater. A repeater's own callback handles the whole value: its children's callbacks are then not called. |
+| `sanitize_callback` | Replaces the built-in sanitizer, on ability writes and settings-screen saves. Receives the value in schema form and returns the form to store; return `null` or a `WP_Error` to reject it. A repeater's own callback must return rows that match its schema; another stored shape is possible for each child, or for a field that is not a repeater. A repeater's own callback handles the whole value: its children's callbacks are then not called. A callback that cannot be called is ignored and reported with `_doing_it_wrong()`; so is a `prepare_callback`. |
 | `prepare_callback` | Turns the stored value back into schema form, for a `sanitize_callback` that stores another shape. |
 
 Text is cleaned when it is written: `text` values go through `sanitize_text_field()` and `textarea` values through `sanitize_textarea_field()`. Set a `sanitize_callback` on a field that holds HTML, CSS or code: see [Text cleaning](#text-cleaning). An ability write whose text is changed by the cleaning is not refused: the cleaned text is stored and returned.
@@ -251,7 +251,9 @@ wp_sockets_register_page( 'my-plugin-settings', [
 ] );
 ```
 
-For such a page the package registers no setting, no sanitizer and no abilities. Setting `abilities` on it is reported with `_doing_it_wrong()`. The value is passed to the script as `store`. The script bundled with this version does not use it yet: it saves through `/wp/v2/settings` whatever the `store`, and the page's option is not registered there. So the screen of such a page cannot save until its script comes with your own store.
+For such a page the package registers no setting, no sanitizer and no abilities. Setting `abilities` on it is reported with `_doing_it_wrong()`. The value is passed to the script as `store`. The script bundled with this version does not use it yet: it saves through `/wp/v2/settings` whatever the `store`, and the page's option is not registered there, unless another page shares it. So the screen of such a page cannot save until its script comes with your own store.
+
+Do not share an option id between pages with different stores. If another page with the same id uses the `option` store, the option is registered for that page. The fields of the page with its own store can then be written through `/wp/v2/settings` too, unchecked, as keys that no field declares. This is reported with `_doing_it_wrong()`.
 
 ### Reading settings
 
@@ -272,7 +274,7 @@ use function WPSockets\Core\wp_sockets_get_setting;
 $api_key = wp_sockets_get_setting( 'my-plugin-settings', 'api_key', '' );
 ```
 
-Both take the page's slug, not its option id, and work once the page is registered. A stored value that cannot be read in the field's form gives the default; if your `sanitize_callback` stores another shape, add a `prepare_callback`. For a page with a store of its own they report a notice and return an empty array and the fallback.
+Both take the page's slug, not its option id, and work once the page is registered. A stored value that cannot be read in the field's form gives the default; if your `sanitize_callback` stores another shape, add a `prepare_callback`. The functions return what a field's `prepare_callback` returns, so one that masks a secret masks it here too: read the stored value with `get_option()` then. For a page with a store of its own they report a notice and return an empty array and the fallback.
 
 ### Helpers for a store of your own
 
@@ -283,7 +285,7 @@ Both work for any registered page, whatever its `store`, and save nothing. They 
 ```php
 use function WPSockets\Core\wp_sockets_validate_settings;
 
-$valid = wp_sockets_validate_settings( 'my-plugin-settings', $request->get_json_params() );
+$valid = wp_sockets_validate_settings( 'my-plugin-settings', (array) $request->get_json_params() );
 if ( is_wp_error( $valid ) ) {
     return $valid; // $valid->get_error_data()['fields'] is [ 'count' => 'count must be ...' ]
 }
@@ -294,7 +296,7 @@ if ( is_wp_error( $valid ) ) {
 ```php
 use function WPSockets\Core\wp_sockets_sanitize_settings;
 
-$values = wp_sockets_sanitize_settings( 'my-plugin-settings', $request->get_json_params(), my_table_read() );
+$values = wp_sockets_sanitize_settings( 'my-plugin-settings', (array) $request->get_json_params(), my_table_read() );
 my_table_write( $values );
 ```
 
