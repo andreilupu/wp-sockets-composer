@@ -94,3 +94,49 @@ The library exports several hooks that you can use in your custom components:
 - `useSocketSetup( appId )`: Checks if the app is ready.
 - `useOptionDataHelper( appId )`: Hook for Options API.
 - `useUserDataHelper( appId )`: Hook for User Meta API.
+
+## 4. Abilities (PHP)
+
+See [Abilities](README.md#abilities) for how to switch them on.
+
+### Declaring a `schema` for a custom socket type
+
+The PHP library knows nothing about a custom type, so abilities leave the field out until its socket declares a `schema`: a JSON Schema fragment for the value, with a `type`, as understood by `rest_validate_value_from_schema()`.
+
+```php
+[
+    'id'                => 'main_color',
+    'type'              => 'colorPicker',
+    'label'             => 'Main Color',
+    'schema'            => [
+        'type'    => 'string',
+        'pattern' => '^#[0-9a-fA-F]{6}$',
+    ],
+    'default'           => '#000000',
+    'sanitize_callback' => 'sanitize_hex_color',
+]
+```
+
+With a `schema`, saves from the settings screen are validated against it too; without one, nothing is validated. `sanitize_callback` runs in both cases, and what it returns is stored; if it returns `null` or a `WP_Error`, the field keeps its stored value. Without a `sanitize_callback` the value is stored as received, and strings are not stripped of HTML.
+
+A socket of a custom type is one field, also when it has `children`. The package cannot know whether they are fields the type renders or the shape of the rows it stores, so it does not treat them as fields of the page:
+
+- Abilities do not list, read or write them on their own. To expose fields, put them in a `group`, a `dataform` or a tab without a `type`.
+- What they write on the settings screen is stored as received, without validation.
+- They count for the custom field itself, which abilities read and replace whole. If any child, at any depth, is `secret`, the whole field is write-only; if one is named in `exclude_from_abilities`, the whole field is excluded, with a notice.
+
+### Filters
+
+Add these before abilities are first used, for example when your plugin loads.
+
+| Filter | Arguments | Default | Use |
+|---|---|---|---|
+| `wp_sockets_abilities_enabled` | `$enabled`, `$page_slug`, `$config` | The page's config | Switch a page's abilities off. It cannot switch them on for a page without `abilities`. |
+| `wp_sockets_history_limit` | `$limit`, `$option_name`, `$page_slug` | `10` | Number of changes kept for undo, per page. `0` keeps none. |
+| `wp_sockets_repeater_max_rows` | `$max`, `$field_id` | `100` | Most rows a repeater accepts. |
+
+```php
+add_filter( 'wp_sockets_abilities_enabled', function ( $enabled, $page_slug ) {
+    return 'my-plugin-settings' === $page_slug ? false : $enabled;
+}, 10, 2 );
+```

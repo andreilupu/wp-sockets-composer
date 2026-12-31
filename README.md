@@ -5,7 +5,7 @@ A modern, React-powered framework for building WordPress Admin Pages. This libra
 ## Installation
 
 ```bash
-composer require andreilupu/wp-sockets-core
+composer require andreilupu/wp-sockets
 ```
 
 ## Examples
@@ -26,7 +26,7 @@ add_action( 'init', function() {
     wp_sockets_init();
     
     // OR with custom assets URL (useful for symlinked local development)
-    // wp_sockets_init( plugin_dir_url( __FILE__ ) . 'vendor/andreilupu/wp-sockets-core/assets' );
+    // wp_sockets_init( plugin_dir_url( __FILE__ ) . 'vendor/andreilupu/wp-sockets/assets' );
 } );
 ```
 
@@ -76,7 +76,148 @@ You can register custom socket types using JavaScript hooks. See [EXTENSIBILITY.
 
 By default, settings are saved to the WordPress Options API. You can override this to save to User Meta or custom tables.
 
+## Abilities
+
+A page can expose its settings as [WordPress Abilities](https://developer.wordpress.org/apis/abilities-api/), so that AI assistants, MCP servers and REST clients can read and change them. It is off unless the page asks for it.
+
+```php
+wp_sockets_register_page( 'my-plugin-settings', [
+    'page_title'             => 'My Plugin',
+    'menu_title'             => 'My Plugin',
+    'abilities'              => [ 'namespace' => 'my-plugin' ], // or true
+    'exclude_from_abilities' => [ 'license_key', 'danger_zone' ],
+    'sockets'                => [ /* ... */ ],
+] );
+```
+
+### Config keys
+
+- `abilities`: `false`, an empty array or absent registers nothing. `true` registers all five abilities with default names. A non-empty array switches them on too, and takes:
+  - `enabled`: a boolean, or a callable returning one. Default `true`. For a callable, pass a closure. A string that names a function is called as well, so never pass a stored value here: cast it to a boolean first.
+  - `namespace`: the part before the slash. Default: the page's option id (`id`, else the slug), lowercased, with anything but `a-z0-9` turned into dashes.
+  - `prefix`: put before each ability's name, for several pages in one namespace.
+  - `only`: which to register, out of `describe`, `get`, `update`, `undo`, `reset`.
+  - `public`: `false` registers them without the `public` flag, which tells clients such as MCP servers that an ability is meant for them (WordPress 7.1 and later; 7.0 ignores it). Default `true`. It is a hint, not access control, and the abilities stay available over REST.
+- `exclude_from_abilities`: ids of fields, including those nested in a group, dataform or tab, and of these containers themselves (everything inside is excluded). A child of a repeater or of a custom type cannot be excluded on its own: naming one excludes the whole field it belongs to, and any page field with the same id. Ids are compared as strings, so `123` and `'123'` are the same.
+
+Set `namespace` explicitly. Ability names are public once your plugin ships, and the default changes if the option id does.
+
+If one of a page's names is already registered, none of that page's abilities are registered. Register pages on `init`: a page registered after abilities have initialised gets none. Both cases are reported with `_doing_it_wrong()`, as are entries of `exclude_from_abilities` that name nothing, and fields excluded because a child was named.
+
+### The five abilities
+
+| Name | Does |
+|---|---|
+| `{namespace}/describe-settings` | Lists the fields with their types, defaults and limits |
+| `{namespace}/get-settings` | Returns current values, of all fields or of those named in `fields` |
+| `{namespace}/update-settings` | Changes the fields given in `values`; all or nothing, and repeaters are replaced whole |
+| `{namespace}/undo-settings-change` | Puts back the values from before the latest change |
+| `{namespace}/reset-settings` | Returns fields to their defaults: those named in `fields`, or all that are not secret |
+
+With a `prefix`, the names are `{namespace}/{prefix}-get-settings` and so on.
+
+All five require the page's `capability` **and** `manage_options`, which the page's Save button needs too.
+
+`update`, `undo` and `reset` are marked destructive, because they overwrite stored values. Some clients ask the user for approval before running them.
+
+### Which fields abilities see
+
+Only fields the package can give a type:
+
+- Built in: `text`, `textarea`, `number`, `checkbox`, `select`, `repeater`.
+- For fields of a `dataform`, direct or in a group inside it, also: `toggle`, `boolean`, `radio`, `toggleGroup`, `integer`, `email`, `url`, `password`, `color`, `date`, `datetime`. These are not built in for the children of a repeater, even one inside a `dataform`: a `toggle` or `email` child there needs a `schema`, or the repeater is left out.
+
+Any other type needs a `schema`, or it is left out. A repeater with a child of such a type is left out as a whole.
+
+The fields inside a `group`, a `dataform` or a tab without a `type` are seen like any others. The `children` of a custom type are not exposed on their own: see [EXTENSIBILITY.md](EXTENSIBILITY.md).
+
+A `number` or `integer` can always be set to `null`, and a `select` or `radio` to `''`, whatever the default: that is how a field is cleared.
+
+### Socket keys
+
+| Key | Use |
+|---|---|
+| `secret` | `true` makes the field write-only through abilities: they can change it, never read it. The settings REST endpoint (`/wp/v2/settings`) still returns the value to users with `manage_options`. A repeater or custom type with a secret child is write-only as a whole. On a container it applies to every field inside that does not set its own. A `password` field of a `dataform` is secret by default: set `false` to make it readable. |
+| `schema` | JSON Schema of a custom type's value. See [EXTENSIBILITY.md](EXTENSIBILITY.md). |
+| `sanitize_callback` | Replaces the built-in sanitizer, on ability writes and settings-screen saves. Receives the value in schema form and returns the form to store; return `null` or a `WP_Error` to reject it. A repeater's own callback must return rows that match its schema; another stored shape is possible for each child, or for a field that is not a repeater. A repeater's own callback handles the whole value: its children's callbacks are then not called. |
+| `prepare_callback` | Turns the stored value back into schema form, for a `sanitize_callback` that stores another shape. |
+
+Text is stored as it was typed: nothing is stripped from `text`, `textarea`, `select`, `radio`, `toggleGroup` or `password` values, or from strings in a custom `schema`. Escape them on output, or set a `sanitize_callback` such as `'sanitize_text_field'`. `email` and `url` values are checked and cleaned, and `color`, `date` and `datetime` go through `sanitize_text_field()`.
+
+A stored value that cannot be read back in schema form, because `prepare_callback` does not convert what `sanitize_callback` stored, reads as the field's default. For a field that is not secret, a change made through abilities from a value that reads as the default to such a value shows as "no change" and writes no history.
+
+### Undo
+
+- Undo covers changes made through abilities, per page. Saves from the settings screen are not recorded.
+- It refuses, and changes nothing, if a value in the change has been altered since. If the old values could not be written, it returns an error and keeps the change, so it can be tried again.
+- Undo writes the old value back the way any write is stored, so a `sanitize_callback` runs on it again. The exception is a value that was stored in another form than abilities read it in: an older spelling such as `"1"` for `true`, a shape that a `prepare_callback` converts, or repeater rows with keys that no child declares. Undo puts such a value back exactly as it was stored, without checking or sanitizing it again.
+- The values of secrets are never recorded, so undo cannot bring a secret back. A reset therefore leaves secrets alone unless `fields` names them.
+- A reset skips fields that already read as their default: it neither rewrites their stored value nor adds defaults for fields never saved.
+- The last 10 changes of each page are kept, also when pages share an option id (filter: `wp_sockets_history_limit`).
+
+Two pages may share one option id: each page's abilities and undo history cover that page's fields only.
+
+### Security
+
+**Who can call them.** A caller needs the page's `capability` and `manage_options`, the same as saving the settings screen. Abilities act as the signed-in user, over REST with an application password or a cookie and nonce.
+
+**What an AI client can do.** With `abilities` on, an AI client connected as an administrator can change every field you did not exclude. Text the client reads on the way, such as a page, a comment or an email, can try to steer it. So decide per field:
+
+- Exclude fields where a wrong value does damage outside your plugin: values printed as HTML, CSS or JavaScript, URLs used for redirects or remote requests, email recipients, roles and capabilities, payment and licence data.
+- Mark credentials `secret`. Only a `password` field in a `dataform` is secret by default; an API key in a `text` field is returned by `get-settings` unless you mark it.
+- Consider leaving abilities off until the site owner switches them on: give `enabled` a closure that reads a setting of your own.
+- `only` can limit a page to `describe` and `get`.
+
+**What every signed-in user can see.** WordPress lists registered abilities, with their input and output schemas, to any user who can `read`, a subscriber included. For your pages that shows field ids, labels, help text, limits and the values of `choices`. It never shows stored values, and never the default of a secret field: a `default` keyword anywhere in a secret custom type's `schema` is left out too, also from what `describe-settings` returns. Everything else in a `schema` you write is listed as written. Do not build `choices`, labels or a `schema` from private data.
+
+**What `secret` covers.** It keeps a value out of ability results, errors and the undo history, and a write to a secret is always reported as a change, whatever was stored. It does not hide the value from the settings screen or from `/wp/v2/settings`, which return the whole option to users with `manage_options`. On pages that share an option id, mark the field on every page that declares it.
+
+**What the undo history holds.** The values before and after each change, for up to 10 changes per page, in an option that is not autoloaded and that no ability or REST route returns. Where a value was stored in another form than abilities read it in, the stored form is kept too: repeater rows with keys that abilities never return, or the full value behind a `prepare_callback` that masks it. Mark a field `secret` to keep its values out. Entries recorded before a field became `secret` stay until newer changes push them out.
+
+**Stored text.** Values are stored as typed, so a user without `unfiltered_html`, such as a site administrator on multisite, can store markup. Escape on output, or set a `sanitize_callback`.
+
+### Errors
+
+Errors have stable codes: `wp_sockets_abilities_disabled`, `wp_sockets_field_excluded`, `wp_sockets_field_unknown`, `wp_sockets_invalid_value`, `wp_sockets_nothing_to_undo`, `wp_sockets_undo_conflict` and `wp_sockets_undo_failed`. Core checks the input against the ability's schema first, so a wrong type or an out-of-range value can return `ability_invalid_input` instead.
+
+`wp_sockets_abilities_disabled` is returned over REST. A PHP caller using `execute()` sees core's `ability_invalid_permissions`.
+
+## Saving from the settings screen
+
+Every page, with or without abilities, has its saves validated field by field. A field with an invalid value keeps its stored value and the save still succeeds. Values are cast to the field's type, and text is stored as typed. A socket's `sanitize_callback` runs, and a value it rejects also keeps the stored one. The callbacks of a repeater's children run too, unless the repeater has its own `sanitize_callback`, which then handles the whole value.
+
+A field of a custom type without a `schema` is not validated: it is stored as received, or as its `sanitize_callback` returns it. A key that no socket declares is stored as received, and stored keys that were not sent are kept. The same goes for a key in a repeater row that no child declares; what is not a row is dropped. Abilities do not return such row keys and refuse to write them. A write of the rows a repeater already stores, such as sending back what was read, leaves them as they are. Any other write to the repeater replaces its rows whole and so removes such keys. It is reported as a change, also when the rows read the same as before, and undoing it puts the keys back, unless the repeater is secret: a secret's old value is never recorded. A repeater with a `sanitize_callback` or `prepare_callback` of its own is stored on every write. Every other value is written when it is sent, also when it reads the same as before.
+
+This applies only to saves through the settings REST endpoint (`/wp/v2/settings`). Your plugin's own `update_option()` calls are stored as given, except when made from a hook during such a save.
+
+Options are registered in a settings group of their own, `wp_sockets`.
+
+## Upgrading existing pages
+
+Earlier versions stored what the settings screen sent, unchecked. These changes apply to every page, also without `abilities`:
+
+- **Stored types change on the next save from the screen.** A `number` stored as `"7"` becomes `7`, a cleared one `null`; a `checkbox` stored as `"1"` becomes `true`; a `select` value takes the type of the choice it matches, so `"2"` becomes `2` if the choice is an integer. Check strict comparisons such as `'1' === $options['enabled']` in your code, or keep the old form with a `sanitize_callback`.
+- **Invalid values are no longer stored.** The field keeps its stored value.
+- **Text is still stored as typed**, HTML and code included.
+- **Some `dataform` values are cleaned.** `email` and `url` values go through `sanitize_email()` and `esc_url_raw()`; `color`, `date` and `datetime` through `sanitize_text_field()`.
+- **Keys that no socket declares are still kept**, in repeater rows too.
+- **The settings group is `wp_sockets`, no longer `general`.** Saving Settings > General used to empty the options of WP Sockets pages. If your code passes the group to `settings_fields()` or `unregister_setting()`, change it.
+
+## Running the tests
+
+`composer lint` checks the code style. `composer test` runs that and the tests, in a WordPress site started with [wp-env](https://developer.wordpress.org/block-editor/reference-guides/packages/packages-env/). `wp-env` must be installed globally, and it needs Docker:
+
+```bash
+npm install -g @wordpress/env
+composer install
+wp-env start
+composer test
+```
+
+The WordPress version is `core` in `.wp-env.json`; run `wp-env start --update` after changing it.
+
 ## Requirements
 
 - PHP >= 7.4
 - WordPress >= 6.0
+- For [Abilities](#abilities): WordPress >= 6.9, tested on 7.0 to 7.2. On older versions the library works as usual and registers no abilities.

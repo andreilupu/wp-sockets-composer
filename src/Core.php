@@ -74,6 +74,10 @@ class Core {
 		// Hook to init (not admin_init) so settings are registered for REST API.
 		// Use high priority to ensure all pages are registered first.
 		add_action( 'init', array( $this, 'register_settings' ), 100 );
+		// Saves are sanitized only while the settings endpoint handles them.
+		add_filter( 'rest_request_before_callbacks', array( Settings::class, 'open_request' ), 10, 3 );
+		add_filter( 'rest_request_after_callbacks', array( Settings::class, 'close_request' ), 10, 3 );
+		Abilities::init();
 	}
 
 	/**
@@ -95,6 +99,7 @@ class Core {
 			return;
 		}
 		$this->pages[ $slug ] = $config;
+		Abilities::report_late( (string) $slug, $config );
 	}
 
 	/**
@@ -110,24 +115,31 @@ class Core {
 	 * Register settings for the admin pages.
 	 */
 	public function register_settings() {
-		$pages = $this->get_pages();
-
-		foreach ( $pages as $page_slug => $config ) {
+		$options = array();
+		foreach ( $this->get_pages() as $page_slug => $config ) {
 			// If the page has a specific setting ID, use it. Otherwise use the page slug.
-			$option_name = $config['id'] ?? $page_slug;
+			$options[ $config['id'] ?? $page_slug ][] = $config;
+		}
 
+		// Once per option: a second sanitizer would not know the fields of the other pages sharing it.
+		foreach ( $options as $option_name => $configs ) {
 			register_setting(
-				'general', // Group? Or maybe a custom group? 'general' makes it available in options.
+				// Not a group of core's: saving one of its screens empties every option of the group it did not send.
+				'wp_sockets',
 				$option_name,
 				array(
-					'type'         => 'object',
-					'show_in_rest' => array(
+					'type'              => 'object',
+					'show_in_rest'      => array(
 						'schema' => array(
 							'type'                 => 'object',
 							'additionalProperties' => true,
 						),
 					),
-					'default'      => array(),
+					'default'           => array(),
+					// The REST schema stays permissive: fields are checked one by one here.
+					'sanitize_callback' => function ( $incoming ) use ( $option_name, $configs ) {
+						return Settings::sanitize_option( $option_name, $configs[0], $incoming, array_slice( $configs, 1 ) );
+					},
 				)
 			);
 		}
@@ -184,7 +196,7 @@ class Core {
 		// 1. Filter: wp_sockets_assets_url_{$page_slug}
 		// 2. Custom URL set via set_assets_url()
 		// 3. Default: plugins_url() relative to this file
-		// 3. Default: Detect URL based on file path relative to content directory
+		// 3. Default: Detect URL based on file path relative to content directory.
 		if ( $this->assets_url ) {
 			$default_assets_url = $this->assets_url;
 		} else {
@@ -193,11 +205,11 @@ class Core {
 			$file_path   = wp_normalize_path( $assets_dir );
 
 			if ( strpos( $file_path, $content_dir ) !== false ) {
-				// We are inside wp-content, so we can construct the URL reliably
+				// We are inside wp-content, so we can construct the URL reliably.
 				$content_url        = untrailingslashit( content_url() );
 				$default_assets_url = str_replace( $content_dir, $content_url, $file_path );
 			} else {
-				// Fallback for weird symlink setups or outside wp-content
+				// Fallback for weird symlink setups or outside wp-content.
 				$default_assets_url = plugins_url( '../assets', __FILE__ );
 			}
 		}
@@ -234,7 +246,7 @@ class Core {
 			'autosave'       => $current_page_config['autosave'] ?? false,
 		);
 
-		// Use the correct option name (ID if set, otherwise slug)
+		// Use the correct option name (ID if set, otherwise slug).
 		$option_name = $current_page_config['id'] ?? $current_page_slug;
 
 		// Use wp.domReady to ensure the DOM is fully loaded before mounting React.
