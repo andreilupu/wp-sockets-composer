@@ -230,6 +230,23 @@ $told = function ( ...$parts ) use ( $told ) {
 check( 'a missing and a duplicate id are reported once, however often the page is read', 1 === $told( 'fx-notes', 'without an id' ) && 1 === $told( 'fx-notes', '"twice"' ) );
 check( 'a callback that cannot be called is reported once, with its field', 1 === $told( 'fx-notes', '"typo"', 'sanitize_callback', 'fx_no_such_function' ) && 1 === $told( '"gone"', 'prepare_callback', 'Fx_No_Class::read' ) && 1 === $told( '"deep"', 'fx_no_such_child' ) );
 check( 'a good or absent callback is not', 0 === $told( '"fine"' ) );
+$page(
+	'fx-limits',
+	array(
+		$text( 'both', array( 'maxLength' => 2, 'min' => 0, 'schema' => array( 'type' => 'string' ) ) ),
+		$text( 'only_schema', array( 'schema' => array( 'type' => 'string' ) ) ),
+		$text( 'only_limit', array( 'maxLength' => 2, 'schema' => array() ) ),
+	)
+);
+$read_limits = function () {
+	wp_sockets_get_settings( 'fx-limits' );
+	wp_sockets_get_settings( 'fx-limits' );
+};
+$before = count( $reported );
+$read_limits();
+$said = array_map( 'html_entity_decode', array_slice( $reported, $before ) );
+check( 'limits beside a schema are reported once, for that field only', 1 === count( $said ) && false !== strpos( $said[0], '"both"' ) && false !== strpos( $said[0], ': min, maxLength.' ) );
+check( 'and the schema wins', true === wp_sockets_validate_settings( 'fx-limits', array( 'both' => 'longer' ) ) && is_wp_error( wp_sockets_validate_settings( 'fx-limits', array( 'only_limit' => 'longer' ) ) ) );
 $page( 'fx-notes-b', array( array( 'type' => 'text' ), $text( 'twice' ), $text( 'twice' ) ) );
 $read_b = function () {
 	wp_sockets_get_settings( 'fx-notes-b' );

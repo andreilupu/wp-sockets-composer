@@ -327,11 +327,21 @@ class Fields {
 			'ids'    => array(),
 			'secret' => false,
 		);
-		// A schema of its own makes a socket a custom one, whatever its type is called.
-		$custom  = is_array( $socket['schema'] ?? null );
+		// A schema of its own makes a socket a custom one, whatever its type is called. An empty one says nothing.
+		$custom  = ! empty( $socket['schema'] ) && is_array( $socket['schema'] );
 		$behaves = $custom ? 'custom' : self::TYPE_ALIASES[ $type ] ?? $type;
 		// The built-in a field behaves as.
 		$kind = str_replace( 'builtin:', '', $behaves );
+
+		$limits = array_filter(
+			array( 'choices', 'min', 'max', 'maxLength', 'step' ),
+			function ( string $key ) use ( $socket ) {
+				return isset( $socket[ $key ] );
+			}
+		);
+		if ( $custom && $limits ) {
+			self::notice( sprintf( 'Page "%s": the "schema" of the field "%s" decides what is valid, so these keys are ignored when a value is checked: %s.', $around['page'], $id, implode( ', ', $limits ) ) );
+		}
 
 		switch ( $behaves ) {
 			case 'text':

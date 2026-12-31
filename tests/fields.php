@@ -199,6 +199,11 @@ foreach ( array( 'color', 'text', 'select', 'repeater' ) as $type ) {
 	$field = Fields::from_page( array( 'sockets' => array( array( 'id' => 'x', 'type' => $type, 'schema' => $own, 'children' => array( $name ) ) ) ) )['x'];
 	check( "a {$type} with its own schema is custom", 'custom' === $field['kind'] && $own === $field['schema'] && true === $field['known'] && array() === $field['children'] && array() === $field['default'] );
 }
+foreach ( array( array(), 'string', null ) as $none ) {
+	$field = Fields::from_page( array( 'sockets' => array( array( 'id' => 'x', 'type' => 'text', 'maxLength' => 5, 'schema' => $none ) ) ) )['x'];
+	check( 'an empty or malformed schema counts as absent: ' . wp_json_encode( $none ), 'text' === $field['kind'] && array( 'type' => 'string', 'maxLength' => 5 ) === $field['schema'] );
+	check( 'also on a custom type: ' . wp_json_encode( $none ), false === Fields::from_page( array( 'sockets' => array( array( 'id' => 'x', 'type' => 'fx_custom', 'schema' => $none ) ) ) )['x']['known'] );
+}
 check( 'a password with its own schema is still secret by default', true === Fields::from_page( array( 'sockets' => array( array( 'id' => 'x', 'type' => 'password', 'schema' => $own ) ) ) )['x']['secret'] );
 check( 'names used internally are still custom types', false === Fields::from_page( array( 'sockets' => array( array( 'id' => 'x', 'type' => 'string' ) ) ) )['x']['known'] );
 $children[7]['secret'] = false;
