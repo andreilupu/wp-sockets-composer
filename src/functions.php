@@ -23,6 +23,9 @@ use WPSockets\Core\Core;
  *     @type string $menu_title Menu title.
  *     @type string $capability Optional. Capability required. Default 'manage_options'.
  *     @type string $mode       Optional. View mode. Default 'panel'.
+ *     @type string $store      Optional. Where the values are kept. Default 'option'. With any
+ *                              other value saving is up to you: the page gets no setting, no
+ *                              sanitizer and no abilities.
  *     @type array  $sockets    Array of socket definitions.
  * }
  */

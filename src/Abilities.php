@@ -58,9 +58,26 @@ class Abilities {
 		}
 
 		$late = self::$registered || ( did_action( 'wp_abilities_api_init' ) && ! doing_action( 'wp_abilities_api_init' ) );
-		if ( $late && self::options( $slug, $config )['enabled'] ) {
+		if ( $late && ! self::report_store( $slug, $config ) && self::options( $slug, $config )['enabled'] ) {
 			self::report( sprintf( 'Page "%s" was registered after abilities were initialised, so it has none.', $slug ) );
 		}
+	}
+
+	/**
+	 * Report a page that asks for abilities but brings its own store: they could not read or write it.
+	 *
+	 * @param string $slug   Page slug.
+	 * @param array  $config Page config.
+	 * @return bool Whether it is such a page.
+	 */
+	private static function report_store( string $slug, array $config ): bool {
+		if ( empty( $config['abilities'] ) || 'option' === Fields::store( $config ) ) {
+			return false;
+		}
+
+		self::report( sprintf( 'Page "%s" has no abilities: they work only with the "option" store.', $slug ) );
+
+		return true;
 	}
 
 	/**
@@ -75,8 +92,9 @@ class Abilities {
 		$args      = is_array( $abilities ) ? $abilities : array();
 		$enabled   = false;
 
-		// The filter cannot switch on a page whose developer never asked for abilities.
-		if ( $abilities ) {
+		// The filter cannot switch on a page whose developer never asked for abilities, or whose
+		// values are in a store the package does not know.
+		if ( $abilities && 'option' === Fields::store( $config ) ) {
 			$enabled = $args['enabled'] ?? true;
 			if ( is_callable( $enabled ) ) {
 				$enabled = call_user_func( $enabled );
@@ -156,7 +174,7 @@ class Abilities {
 
 		foreach ( Core::instance()->get_pages() as $slug => $config ) {
 			$slug = (string) $slug;
-			if ( self::options( $slug, $config )['enabled'] ) {
+			if ( ! self::report_store( $slug, $config ) && self::options( $slug, $config )['enabled'] ) {
 				self::register_page( $slug, $config );
 			}
 		}

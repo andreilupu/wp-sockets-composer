@@ -117,6 +117,10 @@ class Core {
 	public function register_settings() {
 		$options = array();
 		foreach ( $this->get_pages() as $page_slug => $config ) {
+			// Saving is up to the developer's own store.
+			if ( 'option' !== Fields::store( $config ) ) {
+				continue;
+			}
 			// If the page has a specific setting ID, use it. Otherwise use the page slug.
 			$options[ $config['id'] ?? $page_slug ][] = $config;
 		}
@@ -244,6 +248,7 @@ class Core {
 			'title'          => $current_page_config['page_title'] ?? '',
 			'withSaveButton' => $current_page_config['withSaveButton'] ?? true,
 			'autosave'       => $current_page_config['autosave'] ?? false,
+			'store'          => Fields::store( $current_page_config ),
 		);
 
 		// Use the correct option name (ID if set, otherwise slug).

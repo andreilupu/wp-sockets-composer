@@ -65,6 +65,16 @@ class Fields {
 	}
 
 	/**
+	 * The store a page keeps its values in. Any other than `option` is the developer's own.
+	 *
+	 * @param array $config Page config.
+	 * @return mixed
+	 */
+	public static function store( array $config ) {
+		return $config['store'] ?? 'option';
+	}
+
+	/**
 	 * Field definitions of a page, keyed by field id, in config order.
 	 *
 	 * @param array $config Page config.
