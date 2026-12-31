@@ -189,6 +189,23 @@ class Settings {
 	}
 
 	/**
+	 * Turn stdClass objects into arrays, at any depth: decoded JSON may hold either.
+	 *
+	 * @param array $values Values.
+	 * @return array
+	 */
+	public static function to_arrays( array $values ): array {
+		foreach ( $values as $key => $value ) {
+			if ( $value instanceof \stdClass ) {
+				$value = (array) $value;
+			}
+			$values[ $key ] = is_array( $value ) ? self::to_arrays( $value ) : $value;
+		}
+
+		return $values;
+	}
+
+	/**
 	 * Values of fields in schema form, for the plugin's own code: secrets are included.
 	 *
 	 * @param array $fields Definitions from Fields::from_page().

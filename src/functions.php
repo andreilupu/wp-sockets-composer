@@ -112,7 +112,7 @@ function wp_sockets_validate_settings( string $slug, array $incoming ) {
 		return new \WP_Error( 'wp_sockets_page_unknown', sprintf( 'There is no page "%s".', $slug ), array( 'status' => 400 ) );
 	}
 
-	$refused = Settings::refused( Fields::from_page( $config ), $incoming );
+	$refused = Settings::refused( Fields::from_page( $config ), Settings::to_arrays( $incoming ) );
 	if ( ! $refused ) {
 		return true;
 	}
@@ -143,7 +143,7 @@ function wp_sockets_validate_settings( string $slug, array $incoming ) {
 function wp_sockets_sanitize_settings( string $slug, array $incoming, array $stored = array() ): array {
 	$config = Core::instance()->get_pages()[ $slug ] ?? array();
 
-	return Settings::merge( Fields::from_page( $config ), $incoming, $stored, true );
+	return Settings::merge( Fields::from_page( $config ), Settings::to_arrays( $incoming ), $stored, true );
 }
 
 /**
