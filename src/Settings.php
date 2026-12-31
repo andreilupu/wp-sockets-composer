@@ -1,6 +1,6 @@
 <?php
 /**
- * Validation of normal saves.
+ * Validation of normal saves, and the standard form of a page's values.
  *
  * @package WPSockets\Core
  */
@@ -14,6 +14,7 @@ namespace WPSockets\Core;
  * what cannot be stored keeps its stored value.
  * It acts only on saves through the REST settings endpoint: a plugin's own
  * update_option() calls pass through.
+ * The functions a plugin calls itself, in functions.php, use the same rules.
  */
 class Settings {
 
@@ -115,13 +116,35 @@ class Settings {
 			$fields += Fields::from_page( $other );
 		}
 
+		$value = self::merge( $fields, $incoming, $value );
+
+		// A key no socket declares may be written by a custom socket's script: it is kept as received,
+		// here and in rows.
+		$value = array_replace( $value, array_diff_key( $incoming, $fields ) );
+
+		self::$results[ $option_name ] = $value;
+
+		return $value;
+	}
+
+	/**
+	 * Put the valid incoming fields, in stored form, over the stored ones. An invalid one is
+	 * skipped, and so is a key that no field declares.
+	 *
+	 * @param array $fields       Definitions from Fields::from_page().
+	 * @param array $incoming     Field id to incoming value.
+	 * @param array $stored       Values to start from.
+	 * @param bool  $drop_unknown Whether to drop the row keys no child declares, instead of keeping them.
+	 * @return array
+	 */
+	public static function merge( array $fields, array $incoming, array $stored, bool $drop_unknown = false ): array {
 		foreach ( array_intersect_key( $fields, $incoming ) as $id => $field ) {
 			$next = $incoming[ $id ];
 
 			// Without a schema there is nothing to check, but the field's own sanitizer still runs.
 			if ( $field['known'] ) {
 				if ( 'repeater' === $field['kind'] ) {
-					$next = self::clean_rows( $field['children'], $next );
+					$next = self::clean_rows( $field['children'], $next, $drop_unknown );
 				}
 
 				$next = Values::cast( $field, $next );
@@ -135,27 +158,86 @@ class Settings {
 				continue;
 			}
 
-			$value[ $id ] = $next;
+			$stored[ $id ] = $next;
 		}
 
-		// A key no socket declares may be written by a custom socket's script: it is kept as received,
-		// here and in rows.
-		$value = array_replace( $value, array_diff_key( $incoming, $fields ) );
+		return $stored;
+	}
 
-		self::$results[ $option_name ] = $value;
+	/**
+	 * Check incoming values strictly, the way abilities do: each has to be storable, and declared.
+	 *
+	 * @param array $fields   Definitions from Fields::from_page().
+	 * @param array $incoming Field id to incoming value.
+	 * @return array Field id to the reason it is refused. Empty if all are fine.
+	 */
+	public static function refused( array $fields, array $incoming ): array {
+		$reasons = array();
+		foreach ( $incoming as $id => $value ) {
+			if ( ! isset( $fields[ $id ] ) ) {
+				$reasons[ $id ] = self::unknown_field( (string) $id );
+				continue;
+			}
 
-		return $value;
+			$result = self::to_stored( $fields[ $id ], $value );
+			if ( is_wp_error( $result ) ) {
+				$reasons[ $id ] = $result->get_error_data()['reason'];
+			}
+		}
+
+		return $reasons;
+	}
+
+	/**
+	 * Values of fields in schema form, for the plugin's own code: secrets are included.
+	 *
+	 * @param array $fields Definitions from Fields::from_page().
+	 * @param mixed $stored The stored option.
+	 * @return array Field id to value.
+	 */
+	public static function read( array $fields, $stored ): array {
+		$values = Values::defaults( $fields );
+		foreach ( array_intersect_key( $fields, is_array( $stored ) ? $stored : array() ) as $id => $field ) {
+			$values[ $id ] = Values::prepare( $field, $stored[ $id ], true );
+		}
+
+		return $values;
+	}
+
+	/**
+	 * Check one value and turn it into the form to store.
+	 *
+	 * @param array $field Field definition.
+	 * @param mixed $value Value in schema form.
+	 * @return mixed|\WP_Error
+	 */
+	public static function to_stored( array $field, $value ) {
+		$value = Values::cast( $field, $value );
+		$valid = Values::validate( $field, $value );
+
+		return is_wp_error( $valid ) ? $valid : self::storable( $field, $value );
+	}
+
+	/**
+	 * What is said about an id that names no field.
+	 *
+	 * @param string $id Id.
+	 * @return string
+	 */
+	public static function unknown_field( string $id ): string {
+		return sprintf( 'There is no field "%s" on this page.', $id );
 	}
 
 	/**
 	 * Drop what is not a row, at any depth.
 	 * Anything that is not a list is returned as given, for validation to reject.
 	 *
-	 * @param array $children Child definitions.
-	 * @param mixed $rows     Incoming rows.
+	 * @param array $children     Child definitions.
+	 * @param mixed $rows         Incoming rows.
+	 * @param bool  $drop_unknown Whether to drop the keys no child declares as well.
 	 * @return mixed
 	 */
-	private static function clean_rows( array $children, $rows ) {
+	private static function clean_rows( array $children, $rows, bool $drop_unknown ) {
 		if ( ! is_array( $rows ) || ! wp_is_numeric_array( $rows ) ) {
 			return $rows;
 		}
@@ -165,9 +247,12 @@ class Settings {
 			if ( ! is_array( $row ) ) {
 				continue;
 			}
+			if ( $drop_unknown ) {
+				$row = array_intersect_key( $row, $children );
+			}
 			foreach ( array_intersect_key( $row, $children ) as $id => $value ) {
 				if ( 'repeater' === $children[ $id ]['kind'] ) {
-					$row[ $id ] = self::clean_rows( $children[ $id ]['children'], $value );
+					$row[ $id ] = self::clean_rows( $children[ $id ]['children'], $value, $drop_unknown );
 				}
 			}
 			$clean[] = $row;

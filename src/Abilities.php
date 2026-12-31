@@ -550,7 +550,7 @@ class Abilities {
 				return self::refusal( $config, $fields, (string) $id );
 			}
 
-			$value = self::to_stored( $visible[ $id ], $value );
+			$value = Settings::to_stored( $visible[ $id ], $value );
 			if ( is_wp_error( $value ) ) {
 				return $value;
 			}
@@ -638,20 +638,6 @@ class Abilities {
 	}
 
 	/**
-	 * Check one value and turn it into the form to store, the way a normal save does.
-	 *
-	 * @param array $field Field definition.
-	 * @param mixed $value Value in schema form.
-	 * @return mixed|\WP_Error
-	 */
-	private static function to_stored( array $field, $value ) {
-		$value = Values::cast( $field, $value );
-		$valid = Values::validate( $field, $value );
-
-		return is_wp_error( $valid ) ? $valid : Settings::storable( $field, $value );
-	}
-
-	/**
 	 * Why abilities may not touch a field.
 	 *
 	 * @param array  $config Page config.
@@ -679,7 +665,7 @@ class Abilities {
 
 		return new \WP_Error(
 			'wp_sockets_field_unknown',
-			sprintf( 'There is no field "%s" on this page.', $id ),
+			Settings::unknown_field( $id ),
 			array(
 				'status' => 400,
 				'field'  => $id,
