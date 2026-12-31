@@ -179,14 +179,14 @@ check( 'every refused field is named', is_wp_error( $e ) && 'wp_sockets_invalid_
 check( 'each with its reason', 'Bad code.' === ( $refused['code'] ?? '' ) && array_filter( $refused, 'is_string' ) === $refused && ! in_array( '', $refused, true ) );
 check( 'an unknown page never passes', is_wp_error( wp_sockets_validate_settings( 'fx-nope', array() ) ) );
 $stored = array( 'count' => 4, 'legacy' => 'keep', 'title' => 'Old' );
-$clean  = wp_sockets_sanitize_settings( 'fx-help', array( 'title' => ' <b>New</b> ', 'count' => 99, 'on' => '1', 'rows' => array( array( 'name' => '<i>n</i>', 'qty' => '2', 'evil' => 1 ), 'x' ), 'code' => 'abc', 'nope' => 1 ), $stored );
-check( 'valid fields are cleaned, an invalid one keeps its value, unknown keys are dropped', array( 'count' => 4, 'legacy' => 'keep', 'title' => 'New', 'on' => true, 'rows' => array( array( 'name' => 'n', 'qty' => 2 ) ), 'code' => 'ABC' ) === $clean );
+$clean  = wp_sockets_sanitize_settings( 'fx-help', array( 'title' => '<b>New</b>', 'count' => 99, 'on' => '1', 'rows' => array( array( 'name' => '<i>n</i>', 'qty' => '2', 'evil' => 1 ), 'x' ), 'code' => 'abc', 'nope' => 1 ), $stored );
+check( 'valid fields are taken over in stored form, text as typed, an invalid one keeps its value, unknown keys are dropped', array( 'count' => 4, 'legacy' => 'keep', 'title' => '<b>New</b>', 'on' => true, 'rows' => array( array( 'name' => '<i>n</i>', 'qty' => 2 ) ), 'code' => 'ABC' ) === $clean );
 check( 'an invalid field with nothing stored is left out', array( 'on' => false ) === wp_sockets_sanitize_settings( 'fx-help', array( 'count' => 99, 'on' => '' ) ) );
 check( 'for an unknown page nothing incoming is let through', $stored === wp_sockets_sanitize_settings( 'fx-nope', array( 'title' => 'x' ), $stored ) );
 fx_seed( 'fx_basic_settings', array( 'count' => 9 ) );
 check( 'the helpers work for the option store and do not read it', true === wp_sockets_validate_settings( 'fx-basic', array( 'title' => 'T' ) ) && array( 'title' => 'T' ) === wp_sockets_sanitize_settings( 'fx-basic', array( 'title' => 'T', 'count' => 99 ) ) && array( 'count' => 9 ) === get_option( 'fx_basic_settings' ) );
-$same = array( 'title' => '<b>One</b>' );
-check( 'two calls in a row clean alike', array( 'title' => 'One' ) === wp_sockets_sanitize_settings( 'fx-help', $same ) && array( 'title' => 'One' ) === wp_sockets_sanitize_settings( 'fx-help', $same ) );
+$same = array( 'code' => 'one' );
+check( 'two calls in a row clean alike', array( 'code' => 'ONE' ) === wp_sockets_sanitize_settings( 'fx-help', $same ) && array( 'code' => 'ONE' ) === wp_sockets_sanitize_settings( 'fx-help', $same ) );
 $rows    = array( 'rows' => array( (object) array( 'name' => 'a', 'qty' => 1 ), array( 'name' => 'b' ) ) );
 $as_list = array( 'rows' => array( array( 'name' => 'a', 'qty' => 1 ), array( 'name' => 'b' ) ) );
 check( 'an object row is a row for both helpers', true === wp_sockets_validate_settings( 'fx-help', $rows ) && wp_sockets_sanitize_settings( 'fx-help', $rows ) === $as_list );

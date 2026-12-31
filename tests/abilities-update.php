@@ -149,13 +149,14 @@ check( 'the package refuses it too, not only core', fx_code( $e, 'wp_sockets_inv
 
 fx_seed( 'fx_basic_settings', 'corrupted' );
 $r = $up->execute( array( 'values' => array( 'title' => ' <b>Clean</b> ' ) ) );
-check( 'non-array option counts as empty and text is stored cleaned', ! is_wp_error( $r ) && array( 'title' => 'Clean' ) === get_option( 'fx_basic_settings' ) );
-check( 'cleaned text is reported as stored', ! is_wp_error( $r ) && 'Clean' === $r['values']['title'] && array( 'title' ) === $r['changed'] );
+check( 'non-array option counts as empty and text is stored as typed', ! is_wp_error( $r ) && array( 'title' => ' <b>Clean</b> ' ) === get_option( 'fx_basic_settings' ) );
+$up->execute( array( 'values' => array( 'api_key' => 'k%2Fey<x>1' ) ) );
+check( 'a secret text field keeps its key exactly', 'k%2Fey<x>1' === get_option( 'fx_basic_settings' )['api_key'] );
 
-$r = $up->execute( array( 'values' => array( 'notes' => "<p>one</p>\ntwo%20 < three", 'rows' => array( array( 'name' => ' <b>n</b> ', 'qty' => 1 ) ) ) ) );
-check( 'a textarea and text in a row are cleaned', ! is_wp_error( $r ) && "one\ntwo &lt; three" === $r['values']['notes'] && array( array( 'name' => 'n', 'qty' => 1 ) ) === $r['values']['rows'] && $r['values']['notes'] === get_option( 'fx_basic_settings' )['notes'] );
-$r = $up->execute( array( 'values' => array( 'title' => '<i>Clean</i>' ) ) );
-check( 'text that is stored already once cleaned is no change', ! is_wp_error( $r ) && array() === $r['changed'] );
+foreach ( array( "if (a<b && c>d) { x = '<div>'; }", "url('a%20b.png')" ) as $code ) {
+	$r = $up->execute( array( 'values' => array( 'notes' => $code, 'rows' => array( array( 'name' => $code ) ) ) ) );
+	check( "a textarea and text in a row keep {$code}", ! is_wp_error( $r ) && $code === $r['values']['notes'] && $code === get_option( 'fx_basic_settings' )['notes'] && array( array( 'name' => $code ) ) === get_option( 'fx_basic_settings' )['rows'] );
+}
 $up->execute( array( 'values' => array( 'count' => 5, 'mode' => 'b' ) ) );
 $r = $up->execute( array( 'values' => array( 'count' => null, 'mode' => '' ) ) );
 check( 'a number and a select with defaults can be cleared', ! is_wp_error( $r ) && null === $r['values']['count'] && '' === $r['values']['mode'] && array( 'count', 'mode' ) === $r['changed'] );
