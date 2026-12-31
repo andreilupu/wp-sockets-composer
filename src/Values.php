@@ -104,7 +104,8 @@ class Values {
 
 	/**
 	 * Turn a value in schema form into the form to store.
-	 * Text and choices are stored as given: they may hold code, and escaping is for output.
+	 * Text is cleaned with WordPress's own functions; a field that holds markup or code brings
+	 * its own sanitizer. A choice is stored as given: it has to match.
 	 * A value that validate() rejects for its shape is returned as given, so it stays rejected.
 	 *
 	 * @param array $field Field definition.
@@ -123,7 +124,11 @@ class Values {
 				return self::cast( $field, $value );
 
 			case 'text':
+				return is_string( $value ) ? sanitize_text_field( $value ) : $value;
+
 			case 'textarea':
+				return is_string( $value ) ? sanitize_textarea_field( $value ) : $value;
+
 			case 'select':
 				return $value;
 

@@ -18,7 +18,7 @@ fx_seed( 'fx_basic_settings', array( 'title' => 'Old', 'count' => 4, 'legacy_key
 $res = fx_save( 'fx_basic_settings', array( 'title' => ' <i>New</i> ', 'count' => '99', 'enabled' => '1', 'mode' => 'zzz', 'evil' => 'x', 'blob' => array( 'any' => 'thing' ), 'rows' => array( array( 'name' => 'n', 'qty' => '2', 'junk' => 1 ), 'not a row' ) ) );
 $o   = get_option( 'fx_basic_settings' );
 check( 'save succeeds', 200 === $res->get_status() );
-check( 'text stored as typed', ' <i>New</i> ' === $o['title'] );
+check( 'text is stored cleaned', 'New' === $o['title'] );
 check( 'invalid number keeps stored value', 4 === $o['count'] );
 check( 'invalid select keeps stored value', 'b' === $o['mode'] );
 check( 'string boolean cast', true === $o['enabled'] );
@@ -340,11 +340,24 @@ fx_save( 'fx_shared', $sent + array( 'stray' => 1 ) );
 check( 'later save changes the fields of both pages', get_option( 'fx_shared' ) === $sent + array( 'stray' => 1 ) );
 delete_option( 'fx_shared' );
 
-// Text is code as often as prose: it must come back byte for byte.
+// A textarea is cleaned but keeps its lines. A field that holds code brings its own sanitizer.
+fx_save( 'fx_basic_settings', array( 'notes' => "<p>one</p>\ntwo%20 < three", 'rows' => array( array( 'name' => '<b>n</b>', 'qty' => 1 ) ) ) );
+$o = get_option( 'fx_basic_settings' );
+check( 'a textarea is stored cleaned', "one\ntwo &lt; three" === $o['notes'] );
+check( 'text in a row is stored cleaned', array( array( 'name' => 'n', 'qty' => 1 ) ) === $o['rows'] );
+$raw_code = array(
+	'id'                => 'code',
+	'type'              => 'textarea',
+	'sanitize_callback' => function ( $value ) {
+		return $value;
+	},
+);
+$register( 'fx_code', array( $raw_code, array( 'id' => 'list', 'type' => 'repeater', 'children' => array( $raw_code ) ) ) );
 foreach ( array( "if (a<b && c>d) { x = '<div>'; }", "url('a%20b.png')" ) as $code ) {
-	fx_save( 'fx_basic_settings', array( 'notes' => $code ) );
-	check( "a textarea keeps {$code}", get_option( 'fx_basic_settings' )['notes'] === $code );
+	fx_save( 'fx_code', array( 'code' => $code, 'list' => array( array( 'code' => $code ) ) ) );
+	check( "a sanitize_callback keeps {$code}, in a row too", array( 'code' => $code, 'list' => array( array( 'code' => $code ) ) ) === get_option( 'fx_code' ) );
 }
+delete_option( 'fx_code' );
 
 // A tab needs no type. A custom type may render its children, which the package cannot know.
 $inside = array(

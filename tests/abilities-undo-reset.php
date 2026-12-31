@@ -70,7 +70,7 @@ $page(
 		),
 	)
 );
-$page( 'fx-pair-b', 'b', array( array( 'id' => 'other', 'type' => 'text' ) ) );
+$page( 'fx-pair-b', 'b', array( array( 'id' => 'other', 'type' => 'text' ), array( 'id' => 'motto', 'type' => 'text', 'default' => '<b>Be</b> kind' ) ) );
 
 fx_reset();
 $history = 'fx_basic_settings_wp_sockets_history';
@@ -327,6 +327,16 @@ delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
 $r = wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'onoff' => true ) ) );
 check( 'a write is stored where its stored form cannot be read back', ! is_wp_error( $r ) && 'yes' === ( get_option( 'fx_pair' )['onoff'] ?? null ) );
+delete_option( 'fx_pair' );
+delete_option( 'fx_pair_wp_sockets_history' );
+
+// Undo and reset write like any other write: text is cleaned.
+fx_seed( 'fx_pair', array( 'other' => '<b>Typed</b> before', 'motto' => 'Mine' ) );
+wp_get_ability( 'fx-pair/b-update-settings' )->execute( array( 'values' => array( 'other' => 'After' ) ) );
+$r = wp_get_ability( 'fx-pair/b-undo-settings-change' )->execute( array() );
+check( 'undo cleans text stored before the cleaning', ! is_wp_error( $r ) && array( 'other' ) === $r['restored'] && 'Typed before' === $r['values']['other'] && 'Typed before' === get_option( 'fx_pair' )['other'] );
+$r = wp_get_ability( 'fx-pair/b-reset-settings' )->execute( array( 'fields' => array( 'motto' ) ) );
+check( 'reset cleans a default', ! is_wp_error( $r ) && array( 'motto' ) === $r['changed'] && 'Be kind' === $r['values']['motto'] && 'Be kind' === get_option( 'fx_pair' )['motto'] );
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
 
