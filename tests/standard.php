@@ -193,5 +193,80 @@ check( 'an object row is a row for both helpers', true === wp_sockets_validate_s
 $page( 'fx-deep', array( array( 'id' => 'outer', 'type' => 'repeater', 'children' => array( array( 'id' => 'inner', 'type' => 'repeater', 'children' => array( $text( 'leaf' ) ) ) ) ) ), array( 'store' => 'x' ) );
 $deep = array( 'outer' => array( (object) array( 'inner' => array( (object) array( 'leaf' => 'l' ) ) ) ) );
 check( 'at any depth', true === wp_sockets_validate_settings( 'fx-deep', $deep ) && array( 'outer' => array( array( 'inner' => array( array( 'leaf' => 'l' ) ) ) ) ) === wp_sockets_sanitize_settings( 'fx-deep', $deep ) );
+
+// Notices about a page's config.
+$page(
+	'fx-notes',
+	array(
+		array( 'type' => 'text' ),
+		$text( 'twice' ),
+		$text( 'twice' ),
+		$text( 'typo', array( 'sanitize_callback' => 'fx_no_such_function' ) ),
+		$text( 'gone', array( 'prepare_callback' => array( 'Fx_No_Class', 'read' ) ) ),
+		$text( 'fine', array( 'sanitize_callback' => 'trim', 'prepare_callback' => null ) ),
+		array( 'id' => 'list', 'type' => 'repeater', 'children' => array( $text( 'deep', array( 'sanitize_callback' => 'fx_no_such_child' ) ) ) ),
+	)
+);
+$before = count( $reported );
+for ( $i = 0; $i < 3; $i++ ) {
+	wp_sockets_get_setting( 'fx-notes', 'fine' );
+	wp_sockets_get_settings( 'fx-notes' );
+}
+$told = array_slice( $reported, $before );
+$told = function ( ...$parts ) use ( $told ) {
+	$found = 0;
+	foreach ( $told as $message ) {
+		$message = html_entity_decode( $message, ENT_QUOTES );
+		$has     = array_filter(
+			$parts,
+			function ( $part ) use ( $message ) {
+				return false !== strpos( $message, $part );
+			}
+		);
+		$found  += count( $has ) === count( $parts ) ? 1 : 0;
+	}
+	return $found;
+};
+check( 'a missing and a duplicate id are reported once, however often the page is read', 1 === $told( 'fx-notes', 'without an id' ) && 1 === $told( 'fx-notes', '"twice"' ) );
+check( 'a callback that cannot be called is reported once, with its field', 1 === $told( 'fx-notes', '"typo"', 'sanitize_callback', 'fx_no_such_function' ) && 1 === $told( '"gone"', 'prepare_callback', 'Fx_No_Class::read' ) && 1 === $told( '"deep"', 'fx_no_such_child' ) );
+check( 'a good or absent callback is not', 0 === $told( '"fine"' ) );
+$page( 'fx-notes-b', array( array( 'type' => 'text' ), $text( 'twice' ), $text( 'twice' ) ) );
+$read_b = function () {
+	wp_sockets_get_settings( 'fx-notes-b' );
+};
+check( 'the same mistake on another page is reported too', 2 === $notices( 'fx-notes-b', $read_b ) && 0 === $notices( 'fx-notes-b', $read_b ) );
+$read_own = function () {
+	wp_sockets_get_settings( 'fx-own' );
+};
+check( 'reading a page with its own store again adds no notice', 0 === $notices( 'fx-own', $read_own ) );
+
+// Pages that share an option id but not a store.
+$register = function ( $slugs ) {
+	$only = function ( $pages ) use ( $slugs ) {
+		return array_intersect_key( $pages, array_flip( $slugs ) );
+	};
+	add_filter( 'wp_sockets_pages', $only );
+	Core::instance()->register_settings();
+	Core::instance()->register_settings();
+	remove_filter( 'wp_sockets_pages', $only );
+};
+$page( 'fx-mix-a', array( $text( 'a' ) ), array( 'id' => 'fx_mix' ) );
+$page( 'fx-mix-b', array( $text( 'b' ) ), array( 'id' => 'fx_mix', 'store' => 'x' ) );
+$page( 'fx-mix-c', array( $text( 'c' ) ), array( 'id' => 'fx_mix' ) );
+$count = $notices(
+	'fx_mix',
+	function () use ( $register ) {
+		$register( array( 'fx-mix-a', 'fx-mix-b' ) );
+	}
+);
+check( 'pages that share an option but not a store are reported once, and the option stays registered', 1 === $count && isset( get_registered_settings()['fx_mix'] ) );
+$count = $notices(
+	'fx_mix',
+	function () use ( $register ) {
+		$register( array( 'fx-mix-a', 'fx-mix-c' ) );
+	}
+);
+check( 'pages that share both are not', 0 === $count );
+unregister_setting( 'wp_sockets', 'fx_mix' );
 fx_reset();
 finish();

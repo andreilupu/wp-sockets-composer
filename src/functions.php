@@ -87,7 +87,7 @@ function wp_sockets_readable_page( string $slug, string $caller ) {
 	$config = Core::instance()->get_pages()[ $slug ] ?? null;
 
 	if ( null !== $config && 'option' !== Fields::store( $config ) ) {
-		_doing_it_wrong( esc_html( $caller ), sprintf( 'Page "%s" has a store of its own, which the package cannot read.', esc_html( $slug ) ), '0.1.0' );
+		Fields::notice( sprintf( 'Page "%s" has a store of its own, which the package cannot read.', $slug ), $caller );
 		return null;
 	}
 
