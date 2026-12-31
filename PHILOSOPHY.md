@@ -27,7 +27,7 @@ In the WordPress ecosystem, plugins often conflict. WP Sockets is architected to
 
 ## What the framework promises
 
-These four hold for every part of WP Sockets. A change that breaks one of them is a bug in the design.
+These five hold for every part of WP Sockets. A change that breaks one of them is a bug in the design.
 
 ### 1. The JavaScript package stands alone
 A developer who wants only the screen, and codes their own way of storing values, installs `wp-sockets-js` and uses it. The stores it ships are examples; a plugin can define its own.
@@ -40,6 +40,9 @@ Several plugins can use the framework at once, also in different versions, witho
 
 ### 4. Use what WordPress already has
 DataViews and DataForms are part of the core vision. Wherever WordPress or its ecosystem already offers a tool (components, data stores, REST schemas, sanitizers, the Settings and Abilities APIs), the framework uses it instead of building its own.
+
+### 5. The screen and AI clients are equals
+A person on the settings screen and an AI client working through abilities (MCP) are two equal ways to control the same settings. What one can do, the other can do, under the same rules: the same fields, the same validation, the same permissions. A change to the framework must not break the abilities, and a field the screen can edit on a built-in store must be describable to an AI client.
 
 ## Architecture
 
