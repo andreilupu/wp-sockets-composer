@@ -42,7 +42,15 @@ Several plugins can use the framework at once, also in different versions, witho
 DataViews and DataForms are part of the core vision. Wherever WordPress or its ecosystem already offers a tool (components, data stores, REST schemas, sanitizers, the Settings and Abilities APIs), the framework uses it instead of building its own.
 
 ### 5. The screen and AI clients are equals
-A person on the settings screen and an AI client working through abilities (MCP) are two equal ways to control the same settings. What one can do, the other can do, under the same rules: the same fields, the same validation, the same permissions. A change to the framework must not break the abilities, and a field the screen can edit on a built-in store must be describable to an AI client.
+A person on the settings screen and an AI client working through abilities (MCP) are two equal ways to control the same settings: the same fields, the same rules, the same permissions. A change to the framework must not break the abilities, and a new field type is added only when both sides can handle it.
+
+The exceptions are deliberate and listed here so they stay few:
+
+- A developer turns abilities on per page, and can leave fields out.
+- A secret can be written by an AI client but never read back.
+- A field of a custom type is visible to AI clients only once it declares a `schema`.
+- A page with its own store has no abilities from the package.
+- Both sides check the same rules, but answer differently for now: an ability refuses the whole call and says why, while the settings screen keeps the old value of a refused field. The screen will report refusals once the package has its own save route.
 
 ## Architecture
 

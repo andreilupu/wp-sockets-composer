@@ -14,7 +14,7 @@ These hold for the whole framework and go into `PHILOSOPHY.md`:
 2. **The Composer package is drop-in.** A developer who does not want to deal with saving drops the package into their plugin, writes a config, and uses it as it is.
 3. **Plugins do not break each other.** Several plugins using the framework, or different versions of it, work side by side.
 4. **Use what WordPress already has.** DataViews and DataForms are part of the core vision. Wherever WordPress or its ecosystem already offers a tool, the framework uses it instead of building its own.
-5. **The screen and AI clients are equals.** What a person can do on the settings screen, an AI client can do through abilities (MCP), under the same rules. A change must not break the abilities. (Added by Andrei later the same day.)
+5. **The screen and AI clients are equals.** The same fields, rules and permissions for a person on the settings screen and an AI client using abilities (MCP); the deliberate exceptions are listed in `PHILOSOPHY.md`. A change must not break the abilities. (Added by Andrei later the same day.)
 
 ## Goals
 

@@ -138,7 +138,7 @@ A `number` or `integer` can always be set to `null`, and a `select` or `radio` t
 | Key | Use |
 |---|---|
 | `secret` | `true` makes the field write-only through abilities: they can change it, never read it. The settings REST endpoint (`/wp/v2/settings`) still returns the value to users with `manage_options`. A repeater or custom type with a secret child is write-only as a whole. On a container it applies to every field inside that does not set its own. A `password` field is secret by default, also with a `schema` of its own: set `false` to make it readable. |
-| `schema` | JSON Schema of a custom type's value. It makes the field a custom type, whatever its `type` is called. See [EXTENSIBILITY.md](EXTENSIBILITY.md). |
+| `schema` | JSON Schema of a custom type's value. It makes the field a custom type, whatever its `type` is called; an empty one counts as absent. `choices`, `min`, `max`, `maxLength` and `step` are then ignored when a value is checked, which is reported with `_doing_it_wrong()`. See [EXTENSIBILITY.md](EXTENSIBILITY.md). |
 | `sanitize_callback` | Replaces the built-in sanitizer, on ability writes and settings-screen saves. Receives the value in schema form and returns the form to store; return `null` or a `WP_Error` to reject it. A repeater's own callback must return rows that match its schema; another stored shape is possible for each child, or for a field that is not a repeater. A repeater's own callback handles the whole value: its children's callbacks are then not called. A callback that cannot be called is ignored and reported with `_doing_it_wrong()`; so is a `prepare_callback`. |
 | `prepare_callback` | Turns the stored value back into schema form, for a `sanitize_callback` that stores another shape. |
 
@@ -213,7 +213,7 @@ A page's values are stored as one flat array, keyed by field id. Groups, tabs an
 These types are built in wherever the field sits: at the top level, in a group, a tab or a `dataform`, and in a repeater. A field with its own `schema` is a custom type, whatever its `type` is called.
 
 - A field's own `sanitize_callback` replaces the built-in cleaning, and decides the stored form.
-- An invalid value from the settings screen is not stored: the field keeps its stored value and the rest is saved. Abilities refuse the whole call.
+- An invalid value from the settings screen is not stored: the field keeps its stored value and the rest is saved. A repeater counts as one field: one invalid child value keeps all its stored rows. Abilities refuse the whole call.
 - Keys already stored that no field declares are kept.
 - A key that is sent but that no field declares is stored as received by the settings screen, refused by abilities and dropped by `wp_sockets_sanitize_settings()`.
 - An update of the package alone never rewrites stored data. A value is cleaned when something writes it.
@@ -306,6 +306,9 @@ Earlier versions stored what the settings screen sent, unchecked. These changes 
 - **Invalid values are no longer stored.** The field keeps its stored value.
 - **Text is still stored as typed**, HTML and code included.
 - **The other field types are checked too, anywhere on a page.** `toggle`, `boolean`, `integer`, `radio`, `toggleGroup`, `email`, `url`, `password`, `color`, `date` and `datetime` follow the [Stored format](#stored-format). If your plugin has a custom type with one of these names, give its sockets a `schema` to keep it custom.
+- **A field of a built-in type that also declares a `schema` is now a custom field.** Only the schema is checked. Its `choices`, `min`, `max` and `maxLength` and its children's callbacks no longer apply, and `describe-settings` no longer lists them. Remove the `schema`, or put the limits into it.
+- **One invalid value in a repeater keeps the whole repeater.** If one child value breaks its field's rules, a save from the settings screen keeps the stored rows: none of the new rows are saved, and no error is shown. This now also applies to children of the types `toggle`, `boolean`, `radio`, `toggleGroup`, `integer`, `email`, `url`, `password`, `color`, `date` and `datetime`. Correct old rows that hold such a value first.
+- **Abilities reach more fields**, on a page that has them on. Fields of those eleven types outside a `dataform`, and repeaters that contain them, used to be left out unless they had a `schema`. AI clients can now read and write them, so review `exclude_from_abilities`. A `password` is write-only everywhere, and a repeater or custom field that contains one is write-only as a whole, unless the `password` sets `'secret' => false`.
 - **Some values are cleaned.** `email` and `url` values go through `sanitize_email()` and `esc_url_raw()`; `color`, `date` and `datetime` through `sanitize_text_field()`.
 - **Keys that no socket declares are still kept**, in repeater rows too.
 - **The settings group is `wp_sockets`, no longer `general`.** Saving Settings > General used to empty the options of WP Sockets pages. If your code passes the group to `settings_fields()` or `unregister_setting()`, change it.
