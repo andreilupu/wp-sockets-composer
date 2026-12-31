@@ -41,8 +41,8 @@ A built-in store holds one flat object per page, keyed by field id. Groups, tabs
 
 | Field type | Stored as | Cleared | Cleaning on save |
 |---|---|---|---|
-| `text` | string | `""` | `sanitize_text_field()` (new) |
-| `textarea` | string | `""` | `sanitize_textarea_field()` (new) |
+| `text` | string | `""` | none: stored as typed |
+| `textarea` | string | `""` | none: stored as typed |
 | `number` | int, or float if it has a fraction | `null` | numeric, within `min` and `max` |
 | `integer` | int | `null` | a whole number |
 | `checkbox`, `toggle`, `boolean` | `true` or `false` | `false` | none needed |
@@ -55,27 +55,29 @@ A built-in store holds one flat object per page, keyed by field id. Groups, tabs
 
 Rules around it:
 
-- A field's own `sanitize_callback` replaces the built-in cleaning. This is how a developer keeps HTML, CSS or code, for example with `wp_kses_post`.
+- A field's own `sanitize_callback` replaces the built-in cleaning. This is how a developer has text cleaned, for example with `sanitize_text_field`.
 - An invalid value from the settings screen is not stored: that field keeps its stored value and the rest of the save goes through. Abilities reject the whole call.
 - Unknown incoming keys are dropped. Keys already stored that no field declares are kept.
 
-Everything in the table except the two rows marked new is what `main` does after the abilities merge.
-
 ## Approaches
 
-1. **Write the standard down and tighten the code in place (chosen).** The field definitions and sanitizers from the abilities work already implement nearly all of it. The change is the text cleaning, a `store` page setting, public read and helper functions, the written contract and tests that pin it.
+1. **Write the standard down and tighten the code in place (chosen).** The field definitions and sanitizers from the abilities work already implement nearly all of it. The change is one list of built-in types, a `store` page setting, public read and helper functions, the written contract and tests that pin it.
 2. **Make the standard opt-in per page.** Rejected by Andrei's goal: the format must not depend on a switch, because a developer who flips it later changes stored types on live sites.
 3. **A PHP store interface that every store, custom ones included, must implement.** Rejected by Andrei: the standard is for built-in stores, and custom stores must stay free ("I don't want to get over people's creativity").
 
 ## Decisions
 
-### Text cleaning
+### Text is stored as typed
 
-- `text` goes through `sanitize_text_field()`, `textarea` through `sanitize_textarea_field()`, in every place the built-in sanitizer of a field runs today: saves from the settings screen, ability writes, undo, reset. The same for `text` and `textarea` children of a repeater.
-- Not touched: `select`, `radio`, `toggleGroup` (the value must match a choice), `password`, custom types, strings inside a custom `schema`, and any field with its own `sanitize_callback`.
-- An ability write whose text is changed by cleaning is stored cleaned and reported as stored, the way a field's own `sanitize_callback` already works. It is not rejected.
-- These WordPress functions do more than strip tags: a lone `<` is stored as `&lt;`, and percent-encoded octets such as `%20` are removed. That is accepted (principle 4: use WordPress's own tools), and the README says so next to the way out, `sanitize_callback`.
-- On the settings screen the script sends the whole option, so the first save after the update cleans every `text` and `textarea` field of the page, touched or not. The README's upgrade notes say so.
+- `text` and `textarea` values are stored exactly as sent, in every path, also in repeater rows. The developer escapes them on output.
+- Cleaning them with `sanitize_text_field()` and `sanitize_textarea_field()` was built first and dropped (Andrei, 2026-12-31). It makes text longer (`<` becomes `&lt;`), which pushed valid values over `maxLength`, lost settings-screen edits without an error, blocked undo and reset, and altered keys kept in text fields.
+- Cleaning is opt-in per field, through `sanitize_callback`, for example `'sanitize_text_field'`.
+
+### One list of built-in types
+
+- Every type in the table is built in anywhere on a page: at the top level, in a group, in a tab, in a `dataform` and as a child of a repeater (Andrei, 2026-12-31). On `main`, `toggle`, `boolean`, `integer`, `email`, `url`, `password`, `color`, `date`, `datetime`, `radio` and `toggleGroup` were built in only inside a `dataform`.
+- A `password` is secret by default everywhere.
+- A socket that declares its own `schema` is a custom type, whatever its `type` is called. This is how a plugin uses one of these names for its own field.
 
 ### The `store` page setting
 
@@ -103,10 +105,6 @@ Named after the two callbacks WordPress's REST API uses, so they can be dropped 
 
 - Where the read and helper functions live internally, as long as the four public functions have the signatures above.
 - How the tests are split across files. They follow the existing wp-env scripts in `tests/`.
-
-## Open, to be decided by Andrei
-
-- Whether the extra types (`toggle`, `boolean`, `integer`, `email`, `url`, `password`, `color`, `date`, `datetime`, `radio`, `toggleGroup`) are built in anywhere on a page, or only inside a `dataform` as on `main`. Until decided, the scoping on `main` stays.
 
 ## Roadmap after this pull request
 
