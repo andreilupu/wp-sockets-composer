@@ -5,8 +5,6 @@
  * @package WPSockets
  */
 
-use function WPSockets\V0_2_0_alpha_1_dev\wp_sockets_register_page;
-
 add_action(
 	'init',
 	function () {
@@ -19,7 +17,7 @@ add_action(
 		};
 
 		$page = function ( $slug, $sockets, $extra = array() ) {
-			wp_sockets_register_page(
+			$GLOBALS['fx_main']->register_page(
 				$slug,
 				array_merge(
 					array(

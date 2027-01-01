@@ -32,5 +32,7 @@ foreach ( array_merge( glob( $root . '/src/*.php' ), glob( $root . '/tests/*.php
 	}
 }
 check( 'no file names the old namespace', array() === $stale );
+check( 'wp-sockets.php declares that namespace', 1 === preg_match( $named, file_get_contents( $root . '/wp-sockets.php' ) ) );
+check( 'composer.json loads no file at boot', ! isset( $composer['autoload']['files'] ) );
 
 finish();

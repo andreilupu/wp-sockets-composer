@@ -12,10 +12,7 @@
     "autoload": {
         "psr-4": {
             "WPSockets\\V0_2_0_alpha_1_dev\\": "src/"
-        },
-        "files": [
-            "src/functions.php"
-        ]
+        }
     },
     "require": {
         "php": ">=7.4"
@@ -41,7 +38,8 @@
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-update.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-undo-reset.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-rest.php",
-            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/consistency.php"
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/consistency.php",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/entry.php"
         ]
     },
     "config": {

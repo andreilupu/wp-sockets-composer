@@ -35,13 +35,6 @@ class Core {
 	protected $pages = array();
 
 	/**
-	 * Custom assets URL.
-	 *
-	 * @var string
-	 */
-	protected $assets_url;
-
-	/**
 	 * Main Core Instance.
 	 *
 	 * Ensures only one instance of Core is loaded or can be loaded.
@@ -53,16 +46,6 @@ class Core {
 			self::$instance = new self();
 		}
 		return self::$instance;
-	}
-
-	/**
-	 * Set a custom URL for the assets directory.
-	 * Useful when the library is symlinked or plugins_url() fails.
-	 *
-	 * @param string $url The URL to the assets directory.
-	 */
-	public function set_assets_url( $url ) {
-		$this->assets_url = rtrim( $url, '/' );
 	}
 
 	/**
@@ -206,12 +189,13 @@ class Core {
 
 		// Determine the assets URL with filter support per page.
 		// Priority:
-		// 1. Filter: wp_sockets_assets_url_{$page_slug}
-		// 2. Custom URL set via set_assets_url()
-		// 3. Default: plugins_url() relative to this file
-		// 3. Default: Detect URL based on file path relative to content directory.
-		if ( $this->assets_url ) {
-			$default_assets_url = $this->assets_url;
+		// 1. Filter: wp_sockets_assets_url_{$option_name}
+		// 2. The page's own `assets_url`, if it is a non-empty string
+		// 3. Default: the URL of this copy's folder inside the content directory
+		// 4. Outside the content directory: plugins_url() relative to this file.
+		$page_assets_url = $current_page_config['assets_url'] ?? '';
+		if ( is_string( $page_assets_url ) && '' !== $page_assets_url ) {
+			$default_assets_url = untrailingslashit( $page_assets_url );
 		} else {
 			$assets_dir  = dirname( __DIR__ ) . '/assets';
 			$content_dir = wp_normalize_path( WP_CONTENT_DIR );

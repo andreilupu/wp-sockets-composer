@@ -5,5 +5,5 @@
  * @package WPSockets
  */
 
-require_once WP_CONTENT_DIR . '/wp-sockets-pkg/vendor/autoload.php';
+$GLOBALS['fx_main'] = require WP_CONTENT_DIR . '/wp-sockets-pkg/wp-sockets.php';
 require_once WP_CONTENT_DIR . '/wp-sockets-pkg/tests/fixture/pages.php';

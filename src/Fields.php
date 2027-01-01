@@ -64,9 +64,9 @@ class Fields {
 	 * Tell the developer about a mistake, once per request: fields are built on every read.
 	 *
 	 * @param string $message What is wrong.
-	 * @param string $caller  The function that was used wrongly.
+	 * @param string $caller  The method that was used wrongly.
 	 */
-	public static function notice( string $message, string $caller = 'wp_sockets_register_page' ): void {
+	public static function notice( string $message, string $caller = Sockets::class . '::register_page' ): void {
 		if ( isset( self::$noticed[ $caller ][ $message ] ) ) {
 			return;
 		}

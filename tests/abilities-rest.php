@@ -7,7 +7,6 @@
 
 require __DIR__ . '/lib.php';
 
-use function WPSockets\V0_2_0_alpha_1_dev\wp_sockets_register_page;
 
 /**
  * Send a request through the REST server.
@@ -48,7 +47,7 @@ function fx_error( array $response, int $status, string $code ): bool {
 }
 
 // An address is checked by the package only: its schema is a plain string, so core lets any through.
-wp_sockets_register_page(
+fx_sockets()->register_page(
 	'fx-rest',
 	array(
 		'page_title' => 'fx-rest',

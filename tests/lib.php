@@ -5,7 +5,7 @@
  * @package WPSockets
  */
 
-use WPSockets\V0_2_0_alpha_1_dev\Core;
+use WPSockets\V0_2_0_alpha_1_dev\{Core, Sockets};
 
 $GLOBALS['fx_checks'] = array(
 	'passed' => 0,
@@ -36,6 +36,20 @@ function finish(): void {
 	if ( $passed !== $total ) {
 		exit( 1 );
 	}
+}
+
+/**
+ * The API object of the copy under test.
+ *
+ * @return Sockets
+ */
+function fx_sockets(): Sockets {
+	static $sockets = null;
+
+	if ( null === $sockets ) {
+		$sockets = require dirname( __DIR__ ) . '/wp-sockets.php';
+	}
+	return $sockets;
 }
 
 /**

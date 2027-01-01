@@ -1,0 +1,63 @@
+<?php
+/**
+ * The entry file, the API object it returns, and the assets_url page setting.
+ *
+ * @package WPSockets
+ */
+
+require __DIR__ . '/lib.php';
+
+use WPSockets\V0_2_0_alpha_1_dev\{Core, Sockets};
+
+$root   = dirname( __DIR__ );
+$api    = fx_sockets();
+$ns     = ( new ReflectionClass( $api ) )->getNamespaceName();
+$handle = 'wp-sockets-js';
+fx_reset();
+
+// The entry file.
+check( 'the entry file returns the API object, the same one each time', $api instanceof Sockets && $api === ( require $root . '/wp-sockets.php' ) && $api === $GLOBALS['fx_main'] );
+$composer = false;
+foreach ( spl_autoload_functions() as $loader ) {
+	$composer = $composer || ( is_array( $loader ) && $loader[0] instanceof \Composer\Autoload\ClassLoader && isset( $loader[0]->getPrefixesPsr4()[ $ns . '\\' ] ) );
+}
+check( "the package loaded without Composer's autoloader", ! $composer && class_exists( $ns . '\\History' ) );
+$loader = require $root . '/vendor/autoload.php';
+check( "Composer's autoloader finds the same files, and the object is still the same", realpath( $loader->findFile( $ns . '\\Values' ) ) === realpath( $root . '/src/Values.php' ) && $api === ( require $root . '/wp-sockets.php' ) );
+
+// Nothing outside the namespace.
+check( 'no wp_sockets_ function is defined', array() === preg_grep( '/wp_sockets_/', get_defined_functions()['user'] ) );
+check( 'functions.php and the init call are gone', ! is_file( $root . '/src/functions.php' ) && ! method_exists( Core::class, 'set_assets_url' ) );
+
+// The API object.
+check( 'it has the five operations and its version', array() === array_diff( array( 'register_page', 'get_settings', 'get_setting', 'validate_settings', 'sanitize_settings', 'version' ), get_class_methods( $api ) ) );
+$callers = array();
+$listen  = function ( $caller ) use ( &$callers ) {
+	$callers[] = $caller;
+};
+add_action( 'doing_it_wrong_run', $listen );
+$api->get_settings( 'fx-own' );
+remove_action( 'doing_it_wrong_run', $listen );
+check( 'a notice names the method that was misused', array( Sockets::class . '::get_settings' ) === $callers );
+
+// The assets_url page setting.
+$src = function ( string $slug, array $extra = array() ) use ( $api, $handle ) {
+	$api->register_page( $slug, $extra + array( 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => array() ) );
+	wp_dequeue_script( $handle );
+	wp_deregister_script( $handle );
+	Core::instance()->enqueue_scripts( 'toplevel_page_' . $slug );
+	return wp_scripts()->registered[ $handle ]->src ?? null;
+};
+$found = content_url( 'wp-sockets-pkg/assets/index.js' );
+check( 'assets_url says where the script comes from, per page', 'https://a.example.test/assets/index.js' === $src( 'fx-assets-a', array( 'assets_url' => 'https://a.example.test/assets/' ) ) && 'https://b.example.test/x/index.js' === $src( 'fx-assets-b', array( 'assets_url' => 'https://b.example.test/x' ) ) );
+check( 'without it, or with an empty or non-string one, the folder is detected as before', $found === $src( 'fx-assets-c' ) && $found === $src( 'fx-assets-d', array( 'assets_url' => '' ) ) && $found === $src( 'fx-assets-e', array( 'assets_url' => array( 'x' ) ) ) );
+$given = null;
+$swap  = function ( $url ) use ( &$given ) {
+	$given = $url;
+	return 'https://f.example.test';
+};
+add_filter( 'wp_sockets_assets_url_fx-assets-a', $swap );
+check( 'the filter has the last word, and is given the page setting', 'https://f.example.test/index.js' === $src( 'fx-assets-a', array( 'assets_url' => 'https://a.example.test/assets/' ) ) && 'https://a.example.test/assets' === $given );
+remove_filter( 'wp_sockets_assets_url_fx-assets-a', $swap );
+
+finish();
