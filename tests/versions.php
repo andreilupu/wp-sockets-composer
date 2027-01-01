@@ -1,8 +1,11 @@
 <?php
 /**
- * Two versions of the package side by side, in the load order the run asks for.
+ * Two plugins that ship the package side by side, in the load order the run asks for.
  *
- * Run it four times: as it is, with the argument `other-first`, with `early-abilities`, and with both.
+ * Run it twelve times. The rival of the main plugin is on another version, or with the argument
+ * `with-second` on the same version from the same folder, or with `with-third` on the same version
+ * from a folder of its own. Each of the three: as it is, with `other-first`, with `early-abilities`,
+ * and with both.
  *
  * @package WPSockets
  */
@@ -21,6 +24,7 @@ $ns    = function ( $api ) {
 	return ( new ReflectionClass( $api ) )->getNamespaceName();
 };
 $core  = 'fx_core';
+$rival = $GLOBALS['fx_rival'];
 fx_reset();
 delete_option( 'fx_other' );
 
@@ -48,6 +52,7 @@ $listing   = array(
 	'Page "fx-broken": a socket without an id was skipped.',
 	'Page "fx-broken": duplicate socket id "dup", only the first is used.',
 	'Page "fx-own" has no abilities: they work only with the "option" store.',
+	'Page "fx-name-' . $l . '" has no abilities: "fx-name/describe-settings" is already registered.',
 );
 $exactly   = function ( array $expected, array $log ) {
 	sort( $expected );
@@ -55,12 +60,14 @@ $exactly   = function ( array $expected, array $log ) {
 	return $expected === $log;
 };
 check( 'and nothing else was logged than the notices of the other pages both copies claim', $exactly( $early ? array_merge( $at_boot, $listing ) : $at_boot, $boot ) );
-check( 'the two API objects are different classes, each in the namespace of its version', '9.9.9-rc.1' === $other->version() && 'WPSockets\\' . 'V9_9_9_rc_1' === $ns( $other ) && $ns( $main ) !== $ns( $other ) && ! $other instanceof $main );
-$declared = get_declared_classes();
-check( 'the switch says which copy loads first', $first === ( array_search( get_class( $other ), $declared, true ) < array_search( get_class( $main ), $declared, true ) ) );
+check( 'other' === $rival ? 'the two API objects are different classes, each in the namespace of its version' : 'the two API objects are two objects of one class', 'other' !== $rival ? $main !== $other && get_class( $main ) === get_class( $other ) : '9.9.9-rc.1' === $other->version() && 'WPSockets\\' . 'V9_9_9_rc_1' === $ns( $other ) && $ns( $main ) !== $ns( $other ) && ! $other instanceof $main );
+$order = array_keys( get_registered_settings() );
+check( 'the switch says which plugin comes first, and settings are registered in that order', $first === ( array_search( 'fx_other', $order, true ) < array_search( 'fx_basic_settings', $order, true ) ) );
 
 // Each copy has its own pages.
 check( 'each sees only its own page', array( 'title' => 'Other' ) === $other->get_settings( 'fx-other' ) && array() === $main->get_settings( 'fx-other' ) && array() === $other->get_settings( 'fx-basic' ) && isset( $core( $other )->get_pages()['fx-other'] ) && ! isset( $core( $main )->get_pages()['fx-other'] ) );
+$sent = array( 'title' => 'x' );
+check( "and neither reads, checks or cleans the other's", 'fb' === $main->get_setting( 'fx-other', 'title', 'fb' ) && 'fb' === $other->get_setting( 'fx-basic', 'title', 'fb' ) && is_wp_error( $main->validate_settings( 'fx-other', $sent ) ) && is_wp_error( $other->validate_settings( 'fx-basic', $sent ) ) && array( 'k' => 1 ) === $main->sanitize_settings( 'fx-other', $sent, array( 'k' => 1 ) ) && array( 'k' => 1 ) === $other->sanitize_settings( 'fx-basic', $sent, array( 'k' => 1 ) ) );
 $registered = get_registered_settings();
 check( 'both pages have their setting', isset( $registered['fx_basic_settings'], $registered['fx_other'] ) );
 check( 'and their abilities', wp_has_ability( 'fx-basic-settings/get-settings' ) && wp_has_ability( 'fx-other/get-settings' ) && array( 'title' => 'Other' ) === wp_get_ability( 'fx-other/get-settings' )->execute( array() )['values'] );
@@ -75,14 +82,16 @@ $menus = array_count_values( array_column( $GLOBALS['menu'], 2 ) );
 
 // Each copy serves its own script.
 $enqueued = function ( $api, string $slug ) use ( $core, $main, $other ) {
-	$handles = array( $main->script_handle(), $other->script_handle() );
+	$handles = array_unique( array( $main->script_handle(), $other->script_handle() ) );
 	array_map( 'wp_dequeue_script', $handles );
 	array_map( 'wp_deregister_script', $handles );
 	$core( $api )->enqueue_scripts( 'toplevel_page_' . $slug );
 	return array_values( array_filter( $handles, 'wp_script_is' ) );
 };
-check( 'each copy enqueues its script under its own handle', 'wp-sockets-js-9.9.9-rc.1' === $other->script_handle() && array( $main->script_handle() ) === $enqueued( $main, 'fx-basic' ) && array( $other->script_handle() ) === $enqueued( $other, 'fx-other' ) );
-check( 'from its own folder', content_url( 'wp-sockets-pkg/tests/.copies/other/assets/index.js' ) === wp_scripts()->registered[ $other->script_handle() ]->src );
+check( 'each enqueues its script under the handle of its version', 'wp-sockets-js-' . $other->version() === $other->script_handle() && array( $main->script_handle() ) === $enqueued( $main, 'fx-basic' ) && array( $other->script_handle() ) === $enqueued( $other, 'fx-other' ) );
+// One version runs from one folder: that of the plugin that came first.
+$folder = 'other' === $rival ? 'tests/.copies/other/' : ( 'third' === $rival && $first ? 'tests/.copies/same/' : '' );
+check( 'from the folder its code runs from', content_url( 'wp-sockets-pkg/' . $folder . 'assets/index.js' ) === wp_scripts()->registered[ $other->script_handle() ]->src );
 check( "and nothing on the other copy's screen", array() === $enqueued( $main, 'fx-other' ) && array() === $enqueued( $other, 'fx-basic' ) );
 
 // The stored format is shared. The pages are registered late, so neither is a registered setting.
@@ -127,6 +136,7 @@ check( 'the same slug and the same option is the option notice only', array() ==
 check( 'a page refused for its option has no menu entry either', ! isset( $menus[ 'fx-claim-' . $l ] ) && 1 === $menus[ 'fx-claim-' . $w ] );
 check( 'only the first copy serves that screen', array( $win->script_handle() ) === $enqueued( $win, 'fx-twin' ) && array() === $enqueued( $lose, 'fx-twin' ) && array() === $enqueued( $lose, 'fx-claim-' . $l ) );
 check( 'a page refused for its slug alone keeps its setting', isset( $registered['fx_twin_main'], $registered['fx_twin_other'] ) );
+check( 'ability names go to the plugin that came first, and the later page keeps its setting and its screen', 'fx-name-' . $w === wp_get_ability( 'fx-name/get-settings' )->get_meta()['wp_sockets_page'] && isset( $registered['fx_name_main'], $registered['fx_name_other'] ) && 1 === $menus[ 'fx-name-' . $l ] );
 $before = count( $GLOBALS['fx_log'] );
 $core( $win )->register_admin_pages();
 $core( $win )->register_settings();

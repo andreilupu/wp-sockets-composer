@@ -429,7 +429,7 @@ wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/fields.php
 
 The copies do not follow your changes. After a change to the package, run `php tests/make-copies.php` again, or the tests use the old code for the second version.
 
-`tests/versions.php` is run four times: as it is, with the argument `other-first`, which loads the second version before the first, with `early-abilities`, which lists the abilities before the settings are registered, and with both.
+`tests/versions.php` puts two plugins side by side and is run twelve times: against another version, against the same version from the same folder (`with-second`) and against the same version from a folder of its own (`with-third`), each in both load orders (`other-first` loads the rival plugin first) and each with and without the abilities listed before the settings are registered (`early-abilities`).
 
 The WordPress version is `core` in `.wp-env.json`; run `wp-env start --update` after changing it.
 
