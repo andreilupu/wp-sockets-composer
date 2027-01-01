@@ -68,6 +68,22 @@ class Core {
 	private $screenless = array();
 
 	/**
+	 * The plugin's name in notices.
+	 *
+	 * @var string
+	 */
+	private $plugin;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param string $plugin The plugin's name in notices.
+	 */
+	public function __construct( string $plugin ) {
+		$this->plugin = $plugin;
+	}
+
+	/**
 	 * Initialize the library.
 	 */
 	public function init() {
@@ -129,7 +145,7 @@ class Core {
 
 		foreach ( $slugs as $slug ) {
 			$this->refused[ $slug ] = true;
-			Fields::notice( sprintf( 'Page "%1$s" was refused: the option "%2$s" already belongs to a page of another version of WP Sockets.', $slug, $option_name ) );
+			Fields::notice( sprintf( 'Page "%1$s" of "%2$s" was refused: the option "%3$s" already belongs to a page of another plugin.', $slug, $this->plugin, $option_name ) );
 		}
 
 		return true;
@@ -150,7 +166,7 @@ class Core {
 		}
 
 		$this->screenless[ $slug ] = true;
-		Fields::notice( sprintf( 'Page "%1$s" has no screen: its option id "%2$s" already belongs to a page of another version of WP Sockets, and the screen would save into it.', $slug, $option_name ) );
+		Fields::notice( sprintf( 'Page "%1$s" of "%2$s" has no screen: its option id "%3$s" already belongs to a page of another plugin, and the screen would save into it.', $slug, $this->plugin, $option_name ) );
 	}
 
 	/**
@@ -272,7 +288,7 @@ class Core {
 			}
 
 			if ( ! isset( $this->screens[ $page_slug ] ) && isset( $GLOBALS['admin_page_hooks'][ $page_slug ] ) ) {
-				Fields::notice( sprintf( 'Page "%s" has no settings screen: another plugin already has an admin page with this slug.', $page_slug ) );
+				Fields::notice( sprintf( 'Page "%1$s" of "%2$s" has no settings screen: another plugin already has an admin page with this slug.', $page_slug, $this->plugin ) );
 				continue;
 			}
 			$this->screens[ $page_slug ] = true;

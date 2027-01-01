@@ -212,6 +212,6 @@ add_filter( 'wp_sockets_page_config_my-plugin-settings', function ( $config ) {
 
 Add your callback before `init` priority 100, when the package registers the settings: otherwise your change comes too late for the rules that saves are checked with. The filter is applied every time the package reads its pages, so a callback runs several times in a request. It should only change the config it receives. A return that is not an array is ignored, and the page keeps its config.
 
-A callback may read settings through the package's object. While a callback runs, every page of that copy of the package is read without this filter. So the callback sees its own page, and the plugin's other pages, without the changes that callbacks make. A field that another callback adds, for example, is not there.
+A callback may read settings through the package's object. While a callback runs, the pages of the plugin whose page is being filtered are read without this filter. So the callback sees that page, and that plugin's other pages, without the changes that callbacks make. A field that another callback adds, for example, is not there. The pages of any other plugin, read through that other plugin's object, are filtered.
 
-If two plugins ship different versions of the package and each has a page with the same slug, the callback is applied to both pages. See [Two plugins, two versions](README.md#two-plugins-two-versions).
+If two plugins each have a page with the same slug, whatever their versions, the callback is applied to both pages. See [Two plugins, two versions](README.md#two-plugins-two-versions).

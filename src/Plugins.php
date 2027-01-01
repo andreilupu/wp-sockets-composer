@@ -34,7 +34,7 @@ class Plugins {
 	public static function api( string $file, string $package ): Sockets {
 		$owner = self::owner_of( $file, $package );
 		if ( ! isset( self::$apis[ $owner ] ) ) {
-			self::$apis[ $owner ] = new Sockets( new Core() );
+			self::$apis[ $owner ] = new Sockets( new Core( basename( $owner ) ) );
 		}
 		return self::$apis[ $owner ];
 	}
