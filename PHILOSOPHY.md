@@ -36,9 +36,9 @@ A developer who wants only the screen, and codes their own way of storing values
 A developer who does not want to deal with saving drops the package into their plugin, writes a config, and uses it as it is. Saving, validation and the stored format are the package's job, and they follow one written standard (see "Stored format" in the README).
 
 ### 3. Plugins do not break each other
-Several plugins can use the framework at once, also in different versions, without one changing how another behaves.
+Several plugins can use the framework at once, on the same or on different versions, without one changing how another behaves.
 
-This is kept by giving every release its own PHP namespace, so each plugin runs on the version it shipped. The price is that a fix does not spread: it reaches a site only when each plugin updates its own copy. See "Two plugins, two versions" in the README.
+This is kept by a PHP namespace for every release, so each plugin runs on the version it shipped, and by separate pages for every plugin, so no plugin replaces or reads the pages of another. The price is that a fix does not spread: it reaches a site only when each plugin updates its own copy. See "Two plugins, two versions" in the README.
 
 ### 4. Use what WordPress already has
 DataViews and DataForms are part of the core vision. Wherever WordPress or its ecosystem already offers a tool (components, data stores, REST schemas, sanitizers, the Settings and Abilities APIs), the framework uses it instead of building its own.

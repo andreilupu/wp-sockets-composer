@@ -87,7 +87,7 @@ $e = $up->execute( array( 'values' => array( 'nope' => 1 ) ) );
 check( 'unknown field refused', fx_code( $e, 'wp_sockets_field_unknown' ) && 400 === $e->get_error_data()['status'] );
 check( 'schema-less field is unknown', fx_code( $up->execute( array( 'values' => array( 'blob' => 'x' ) ) ), 'wp_sockets_field_unknown' ) );
 check( 'empty values refused', fx_code( $up->execute( array( 'values' => array() ) ), 'ability_invalid_input' ) );
-$e = Abilities::apply( 'fx-basic', array( 'count' => '99' ), 'update' );
+$e = Abilities::apply( fx_core(), 'fx-basic', array( 'count' => '99' ), 'update' );
 check( 'callback names the field and reason', fx_code( $e, 'wp_sockets_invalid_value' ) && 'count' === $e->get_error_data()['field'] && '' !== $e->get_error_data()['reason'] );
 
 $r = $up->execute( array( 'values' => array( 'api_key' => 'S3' ) ) );
@@ -143,7 +143,7 @@ $e = $up->execute( array( 'values' => array( 'rows' => array( 'x' ) ) ) );
 check( 'malformed repeater row refused', fx_code( $e, 'wp_sockets_invalid_value', 'ability_invalid_input' ) );
 $e = $up->execute( array( 'values' => array( 'rows' => array( array( 'name' => 'a', 'extra' => 1 ) ) ) ) );
 check( 'unknown row key refused, not dropped', fx_code( $e, 'wp_sockets_invalid_value', 'ability_invalid_input' ) );
-$e = Abilities::apply( 'fx-basic', array( 'rows' => array( array( 'name' => 'a', 'extra' => 1 ) ) ), 'update' );
+$e = Abilities::apply( fx_core(), 'fx-basic', array( 'rows' => array( array( 'name' => 'a', 'extra' => 1 ) ) ), 'update' );
 check( 'the package refuses it too, not only core', fx_code( $e, 'wp_sockets_invalid_value' ) && 'rows' === $e->get_error_data()['field'] );
 
 fx_seed( 'fx_basic_settings', 'corrupted' );
@@ -173,14 +173,14 @@ check( 'no row content of a secret repeater in history', false === strpos( $json
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
 fx_seed( 'fx_pair', array( 'other' => ' raw ' ) );
-$r = Abilities::apply( 'fx-pair-a', array( 'flag' => true ), 'update' );
+$r = Abilities::apply( fx_core(), 'fx-pair-a', array( 'flag' => true ), 'update' );
 check( 'custom stored shape written, schema form returned', ! is_wp_error( $r ) && array( 'other' => ' raw ', 'flag' => 'yes' ) === get_option( 'fx_pair' ) && true === $r['values']['flag'] && array( 'flag' => false ) === $r['previous'] );
-$e = Abilities::apply( 'fx-pair-a', array( 'flag' => false, 'code' => 'bad' ), 'update' );
+$e = Abilities::apply( fx_core(), 'fx-pair-a', array( 'flag' => false, 'code' => 'bad' ), 'update' );
 check( 'sanitizer error saves nothing', fx_code( $e, 'wp_sockets_invalid_value' ) && 'code' === $e->get_error_data()['field'] && 'Bad code.' === $e->get_error_data()['reason'] && 'yes' === get_option( 'fx_pair' )['flag'] );
-$e = Abilities::apply( 'fx-pair-a', array( 'code' => 'none' ), 'update' );
+$e = Abilities::apply( fx_core(), 'fx-pair-a', array( 'code' => 'none' ), 'update' );
 check( 'sanitizer null saves nothing', fx_code( $e, 'wp_sockets_invalid_value' ) && ! isset( get_option( 'fx_pair' )['code'] ) );
-check( "another page's field is unknown", fx_code( Abilities::apply( 'fx-pair-a', array( 'other' => 'x' ), 'update' ), 'wp_sockets_field_unknown' ) );
-$r = Abilities::apply( 'fx-pair-b', array( 'other' => 'set' ), 'reset' );
+check( "another page's field is unknown", fx_code( Abilities::apply( fx_core(), 'fx-pair-a', array( 'other' => 'x' ), 'update' ), 'wp_sockets_field_unknown' ) );
+$r = Abilities::apply( fx_core(), 'fx-pair-b', array( 'other' => 'set' ), 'reset' );
 check( 'shared option keeps one history', ! is_wp_error( $r ) && array( 'other' => 'set', 'flag' => 'yes' ) === get_option( 'fx_pair' ) && 2 === count( get_option( 'fx_pair_wp_sockets_history' ) ) && 'reset' === History::latest( 'fx_pair', 'fx-pair-b' )['ability'] );
 
 delete_option( 'fx_pair' );
@@ -277,7 +277,7 @@ fx_seed( 'fx_odd', $kept );
 delete_option( 'fx_odd_wp_sockets_history' );
 $refused = function ( array $values, string $field ) use ( $kept ) {
 	try {
-		$e = Abilities::apply( 'fx-odd', $values, 'update' );
+		$e = Abilities::apply( fx_core(), 'fx-odd', $values, 'update' );
 	} catch ( Throwable $thrown ) {
 		return false;
 	}
@@ -288,7 +288,7 @@ check( "a sanitizer's error with a reason in its data is wrapped", $refused( arr
 check( "a sanitizer's error with object data is wrapped", $refused( array( 'object' => 'v' ), 'object' ) );
 check( 'an error without a message is wrapped', $refused( array( 'mute' => 'v' ), 'mute' ) );
 check( 'a row rejection names the repeater', $refused( array( 'list' => array( array( 'cell' => 'v' ) ) ), 'list' ) );
-$e = Abilities::apply( 'fx-odd', array( 'list' => array( array( 'cell' => 'v' ) ) ), 'update' );
+$e = Abilities::apply( fx_core(), 'fx-odd', array( 'list' => array( array( 'cell' => 'v' ) ) ), 'update' );
 check( 'and the row and message', fx_code( $e, 'wp_sockets_invalid_value' ) && 'Row 1: Own.' === $e->get_error_data()['reason'] );
 check( "a repeater sanitizer's result is checked", $refused( array( 'junk' => array( array( 'name' => 'new' ) ) ), 'junk' ) );
 check( 'apply saves nothing when one of two values is invalid', $refused( array( 'plain' => 'new', 'size' => 99 ), 'size' ) && array() === get_option( 'fx_odd_wp_sockets_history', array() ) );

@@ -42,12 +42,24 @@
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-undo-reset.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-rest.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/consistency.php",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/owner.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/entry.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/release.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php other-first",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php early-abilities",
-            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php other-first early-abilities"
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php other-first early-abilities",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php with-second",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php with-second other-first",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php with-second early-abilities",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php with-second other-first early-abilities",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php with-third",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php with-third other-first",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php with-third early-abilities",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php with-third other-first early-abilities",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/order.php with-trio",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/order.php with-trio early-abilities",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/window.php with-late"
         ]
     },
     "config": {

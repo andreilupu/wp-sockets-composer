@@ -7,7 +7,6 @@
 
 require __DIR__ . '/lib.php';
 
-use WPSockets\V0_2_0_alpha_1_dev\Core;
 
 $reported = array();
 add_action(
@@ -56,8 +55,8 @@ check( 'without abilities there is nothing to report', 0 === $late( 'fx-own-quie
 $init = function ( $slug ) {
 	$handle = fx_sockets()->script_handle();
 	wp_scripts()->remove( $handle );
-	Core::instance()->register_admin_pages();
-	Core::instance()->enqueue_scripts( 'toplevel_page_' . $slug );
+	fx_core()->register_admin_pages();
+	fx_core()->enqueue_scripts( 'toplevel_page_' . $slug );
 	return implode( "\n", (array) wp_scripts()->get_data( $handle, 'after' ) );
 };
 check( 'the script is told the store', false !== strpos( $init( 'fx-own' ), '"store":"my_table"' ) && false !== strpos( $init( 'fx-off' ), '"store":"option"' ) );
@@ -265,8 +264,8 @@ $register = function ( $slugs ) {
 	fx_only_pages(
 		$slugs,
 		function () {
-			Core::instance()->register_settings();
-			Core::instance()->register_settings();
+			fx_core()->register_settings();
+			fx_core()->register_settings();
 		}
 	);
 };

@@ -6,9 +6,8 @@
  */
 
 require __DIR__ . '/lib.php';
-use WPSockets\V0_2_0_alpha_1_dev\Core;
 use WPSockets\V0_2_0_alpha_1_dev\Fields;
-$pages = Core::instance()->get_pages();
+$pages = fx_core()->get_pages();
 $basic = $pages['fx-basic'];
 $f     = Fields::from_page( $basic );
 check( 'option name uses id', 'fx_basic_settings' === Fields::option_name( 'fx-basic', $basic ) );

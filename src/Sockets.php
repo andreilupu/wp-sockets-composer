@@ -11,7 +11,8 @@ namespace WPSockets\V0_2_0_alpha_1_dev;
 /**
  * Class Sockets
  *
- * The object a plugin reaches the package through. There is one per version of the package.
+ * The object a plugin reaches the package through. There is one per plugin, per version of
+ * the package, and it reaches the pages of its plugin only.
  *
  * @since 0.2.0
  */
@@ -25,29 +26,21 @@ final class Sockets {
 	const VERSION = '0.2.0-alpha.1-dev';
 
 	/**
-	 * The single instance of the class.
+	 * The plugin's page registry.
 	 *
-	 * @var Sockets|null
+	 * @var Core
 	 */
-	private static $instance = null;
+	private $core;
 
 	/**
-	 * Use instance().
-	 */
-	private function __construct() {}
-
-	/**
-	 * The single instance of this version.
+	 * A plugin never calls this: the entry file returns its object.
 	 *
 	 * @since 0.2.0
 	 *
-	 * @return Sockets
+	 * @param Core $core The plugin's page registry.
 	 */
-	public static function instance(): self {
-		if ( null === self::$instance ) {
-			self::$instance = new self();
-		}
-		return self::$instance;
+	public function __construct( Core $core ) {
+		$this->core = $core;
 	}
 
 	/**
@@ -72,7 +65,7 @@ final class Sockets {
 	 * }
 	 */
 	public function register_page( string $slug, array $config ): void {
-		Core::instance()->register_socket( $slug, $config );
+		$this->core->register_socket( $slug, $config );
 	}
 
 	/**
@@ -125,7 +118,7 @@ final class Sockets {
 	 * @return array|null Null if there is no such page, or it has a store of its own.
 	 */
 	private function readable_page( string $slug, string $caller ): ?array {
-		$config = Core::instance()->get_pages()[ $slug ] ?? null;
+		$config = $this->core->get_pages()[ $slug ] ?? null;
 
 		if ( null !== $config && 'option' !== Fields::store( $config ) ) {
 			Fields::notice( sprintf( 'Page "%s" has a store of its own, which the package cannot read.', $slug ), $caller );
@@ -148,7 +141,7 @@ final class Sockets {
 	 * @return true|\WP_Error The error's data has `fields`: field id to the reason it was refused.
 	 */
 	public function validate_settings( string $slug, array $incoming ) {
-		$config = Core::instance()->get_pages()[ $slug ] ?? null;
+		$config = $this->core->get_pages()[ $slug ] ?? null;
 		if ( null === $config ) {
 			return new \WP_Error( 'wp_sockets_page_unknown', sprintf( 'There is no page "%s".', $slug ), array( 'status' => 400 ) );
 		}
@@ -182,7 +175,7 @@ final class Sockets {
 	 * @return array The values to store. `$stored` if there is no such page.
 	 */
 	public function sanitize_settings( string $slug, array $incoming, array $stored = array() ): array {
-		$config = Core::instance()->get_pages()[ $slug ] ?? array();
+		$config = $this->core->get_pages()[ $slug ] ?? array();
 
 		return Settings::merge( Fields::from_page( $config ), Settings::to_arrays( $incoming ), $stored, true );
 	}
@@ -206,6 +199,6 @@ final class Sockets {
 	 * @return string
 	 */
 	public function script_handle(): string {
-		return 'wp-sockets-js-' . self::VERSION;
+		return Core::SCRIPT_HANDLE;
 	}
 }

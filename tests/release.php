@@ -89,7 +89,7 @@ check( 'the version is read from the tree, and no copy of a copy is made', Socke
 $changed = stamp( $tmp, $there );
 check( 'stamping rewrites src/, tests/, the entry file and composer.json', array() === array_diff( array( 'composer.json', 'src/Core.php', 'src/Sockets.php', 'tests/abilities-read.php', 'tests/lib.php', 'wp-sockets.php' ), $changed ) && array() === preg_grep( '/^scripts\//', $changed ) );
 check( 'to the new version, everywhere', $there === read_version( $tmp ) && array() === $names( $here ) && count( $names( $there ) ) === count( $changed ) );
-check( 'a grouped import is rewritten too', false !== strpos( file_get_contents( $tmp . '/tests/abilities-read.php' ), 'use ' . namespace_of( $there ) . '\\{Abilities, Core};' ) );
+check( 'a grouped import is rewritten too', false !== strpos( file_get_contents( $tmp . '/tests/lib.php' ), 'use ' . namespace_of( $there ) . '\\{Core, Sockets};' ) );
 check( 'composer.json still maps one namespace', array( namespace_of( $there ) . '\\' => 'src/' ) === json_decode( file_get_contents( $tmp . '/composer.json' ), true )['autoload']['psr-4'] );
 stamp( $tmp, $here );
 check( 'a round trip leaves the tree unchanged', $before === $hashes() );
