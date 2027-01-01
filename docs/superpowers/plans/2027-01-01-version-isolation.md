@@ -329,7 +329,7 @@ remove_filter( 'wp_sockets_pages', '__return_empty_array' );
 check( 'the API object has the seven methods of the design and no other', array() === array_diff( array( 'register_page', 'get_settings', 'get_setting', 'validate_settings', 'sanitize_settings', 'version', 'script_handle' ), get_class_methods( $api ) ) && 8 === count( get_class_methods( $api ) ) );
 ```
 
-In `tests/standard.php` the `$init` closure uses `fx_sockets()->script_handle()` for its three `'wp-sockets-js'`, and the body of `$register` becomes one call: `fx_only_pages( $slugs, ... )` around the two `Core::instance()->register_settings()` calls. In `tests/settings.php` the lines from `$only = function` to `remove_filter( 'wp_sockets_pages', $only );` become `delete_option( 'fx_shared' );` and `fx_only_pages( array_keys( $share ), ... )` around the one `register_settings()` call.
+In `tests/standard.php` the `$init` closure uses `fx_sockets()->script_handle()` for its two `'wp-sockets-js'`, and the body of `$register` becomes one call: `fx_only_pages( $slugs, ... )` around the two `Core::instance()->register_settings()` calls. In `tests/settings.php` the lines from `$only = function` to `remove_filter( 'wp_sockets_pages', $only );` become `delete_option( 'fx_shared' );` and `fx_only_pages( array_keys( $share ), ... )` around the one `register_settings()` call.
 
 - [ ] **Step 2: Run them to verify they fail**
 
@@ -341,7 +341,7 @@ With a `ReflectionProperty` on `Core::class`, `pages`: keep the current value, s
 
 - [ ] **Step 4: Implement `Sockets::script_handle()` and use the handles in `Core::enqueue_scripts()`**
 
-The three `'wp-sockets-js'` become `Sockets::instance()->script_handle()`; `'wp-sockets-css'` becomes `'wp-sockets-css-' . Sockets::VERSION`.
+The two `'wp-sockets-js'` in `src/Core.php` become `Sockets::instance()->script_handle()`; `'wp-sockets-css'` becomes `'wp-sockets-css-' . Sockets::VERSION`.
 
 - [ ] **Step 5: Replace the filter in `Core::get_pages()`**
 
@@ -611,7 +611,7 @@ git commit -m "test: load a second version of the package beside the first"
 - Modify: `src/Core.php` (`get_pages()`, `register_settings()`, `register_admin_pages()`, `enqueue_scripts()`), `tests/fixture/loader.php`, `tests/fixture/other-pages.php`, `tests/versions.php`, `composer.json`
 
 **Interfaces:**
-- Consumes: the fixture's `$GLOBALS['fx_main']`, `$GLOBALS['fx_other']`, `$GLOBALS['fx_other_first']`, `$GLOBALS['fx_log']`, and in `tests/versions.php` the variables `$main`, `$other`, `$first`, `$boot`, `$core`, `$registered`, `$enqueued` (Task 5); `Fields::notice( string $message, string $caller = Sockets::class . '::register_page' )`, which reports a message once per request.
+- Consumes: the fixture's `$GLOBALS['fx_main']`, `$GLOBALS['fx_other']`, `$GLOBALS['fx_other_first']`, `$GLOBALS['fx_log']`, the command `php tests/make-copies.php` that remakes the second copy from `src/` (Task 5), and in `tests/versions.php` the variables `$main`, `$other`, `$first`, `$boot`, `$core`, `$registered`, `$enqueued` (Task 5); `Fields::notice( string $message, string $caller = Sockets::class . '::register_page' )`, which reports a message once per request.
 - Produces:
   - A page refused for its option is no page of its copy: `Core::get_pages()` leaves it out.
   - A page refused for its slug has no menu entry and no script.
@@ -619,7 +619,7 @@ git commit -m "test: load a second version of the package beside the first"
 
 - [ ] **Step 1: Write the failing tests**
 
-In `tests/fixture/loader.php`: `$GLOBALS['fx_early']` is whether `early-abilities` is in `$_SERVER['argv']`; when it is, `add_action( 'init', 'wp_get_abilities', 50 )`.
+In `tests/fixture/loader.php`: `$GLOBALS['fx_early']` is whether `early-abilities` is in `$_SERVER['argv']`; when it is, `add_action( 'init', 'wp_get_abilities', 50, 0 )`. The `0` matters: `do_action( 'init' )` passes `''`, and `wp_get_abilities()` takes an array since WordPress 7.1, so without it the site dies with a `TypeError`.
 
 In `tests/fixture/other-pages.php`, in the same `init` callback after `fx-other`, four pages in this order, so that the copy loaded first is also the first to hook in. Each has its slug as both titles and one socket, `array( 'id' => 'a', 'type' => 'text', 'default' => <default> )`:
 
@@ -685,7 +685,7 @@ At the end of `scripts.test`: the `versions.php` command followed by ` early-abi
 
 - [ ] **Step 6: Run the tests**
 
-Run `versions`, `versions.php other-first` and `versions.php early-abilities`: all pass. Run `entry`, `consistency`, `release`: pass. Run the regression run: the nine counts. Run `vendor/bin/phpcs`: clean.
+Run `php tests/make-copies.php` first, and again after every change in `src/`: the other copy in `tests/.copies/` is a snapshot of `src/`, and with a stale one `versions` fails while `versions.php other-first` passes. Then run `versions`, `versions.php other-first` and `versions.php early-abilities`: all pass. Run `entry`, `consistency`, `release`: pass. Run the regression run: the nine counts. Run `vendor/bin/phpcs`: clean.
 
 - [ ] **Step 7: Commit**
 
