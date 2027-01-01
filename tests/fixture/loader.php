@@ -4,7 +4,8 @@
  * wp-env site.
  *
  * The second version is made by `php tests/make-copies.php`. It loads after the package, or before
- * it when `wp eval-file` gets the extra argument `other-first`.
+ * it when `wp eval-file` gets the extra argument `other-first`. With `early-abilities` the abilities
+ * are listed before the settings are registered, as a plugin that reads them early on `init` does.
  *
  * @package WPSockets
  */
@@ -30,7 +31,13 @@ set_error_handler(
 );
 
 $GLOBALS['fx_other_first'] = in_array( 'other-first', $_SERVER['argv'] ?? array(), true );
+$GLOBALS['fx_early']       = in_array( 'early-abilities', $_SERVER['argv'] ?? array(), true );
 $GLOBALS['fx_other']       = null;
+
+if ( $GLOBALS['fx_early'] ) {
+	// No arguments: do_action( 'init' ) passes '', and wp_get_abilities() takes an array.
+	add_action( 'init', 'wp_get_abilities', 50, 0 );
+}
 
 $fx_load = array(
 	'main'  => function () {

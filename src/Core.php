@@ -42,6 +42,34 @@ class Core {
 	private $filtering = false;
 
 	/**
+	 * Options this copy registered as settings, as keys.
+	 *
+	 * @var array
+	 */
+	private $registered_options = array();
+
+	/**
+	 * Slugs of the pages refused because another copy has their option, as keys.
+	 *
+	 * @var array
+	 */
+	private $refused = array();
+
+	/**
+	 * Slugs this copy added a menu page for, as keys.
+	 *
+	 * @var array
+	 */
+	private $screens = array();
+
+	/**
+	 * Slugs of the pages without a screen, because the slug was an admin page already, as keys.
+	 *
+	 * @var array
+	 */
+	private $screenless = array();
+
+	/**
 	 * Main Core Instance.
 	 *
 	 * Ensures only one instance of Core is loaded or can be loaded.
@@ -93,20 +121,22 @@ class Core {
 	}
 
 	/**
-	 * Get all registered pages, each one filtered.
+	 * Get all registered pages, each one filtered. A page refused for its option is not one of them.
 	 *
 	 * @return array
 	 */
 	public function get_pages() {
+		$registered = array_diff_key( $this->pages, $this->refused );
+
 		// A callback that reads the pages would otherwise run the callbacks again, without end.
 		if ( $this->filtering ) {
-			return $this->pages;
+			return $registered;
 		}
 
 		$pages           = array();
 		$this->filtering = true;
 		try {
-			foreach ( $this->pages as $slug => $config ) {
+			foreach ( $registered as $slug => $config ) {
 				/**
 				 * Filter the config of one page, each time the pages are read.
 				 *
@@ -125,6 +155,8 @@ class Core {
 
 	/**
 	 * Register settings for the admin pages.
+	 *
+	 * A page whose option is a setting of another copy is refused: neither copy knows the other's fields.
 	 */
 	public function register_settings() {
 		$options = array();
@@ -142,12 +174,22 @@ class Core {
 
 			// Saving is up to the developer's own store.
 			if ( 'option' === $store ) {
-				$options[ $option_name ][] = $config;
+				$options[ $option_name ][ $page_slug ] = $config;
 			}
 		}
 
 		// Once per option: a second sanitizer would not know the fields of the other pages sharing it.
 		foreach ( $options as $option_name => $configs ) {
+			if ( ! isset( $this->registered_options[ $option_name ] ) && 'wp_sockets' === ( get_registered_settings()[ $option_name ]['group'] ?? null ) ) {
+				foreach ( array_keys( $configs ) as $page_slug ) {
+					$this->refused[ $page_slug ] = true;
+					Fields::notice( sprintf( 'Page "%1$s" was refused: the option "%2$s" already belongs to a page of another version of WP Sockets.', $page_slug, $option_name ) );
+				}
+				continue;
+			}
+			$this->registered_options[ $option_name ] = true;
+
+			$configs = array_values( $configs );
 			register_setting(
 				// Not a group of core's: saving one of its screens empties every option of the group it did not send.
 				'wp_sockets',
@@ -172,11 +214,20 @@ class Core {
 
 	/**
 	 * Register admin pages based on the configuration.
+	 *
+	 * A page whose slug is an admin page already gets no screen. Its setting and abilities stay.
 	 */
 	public function register_admin_pages() {
 		$pages = $this->get_pages();
 
 		foreach ( $pages as $page_slug => $config ) {
+			if ( ! isset( $this->screens[ $page_slug ] ) && isset( $GLOBALS['admin_page_hooks'][ $page_slug ] ) ) {
+				$this->screenless[ $page_slug ] = true;
+				Fields::notice( sprintf( 'Page "%s" has no settings screen: another plugin already has an admin page with this slug.', $page_slug ) );
+				continue;
+			}
+			$this->screens[ $page_slug ] = true;
+
 			$capability = $config['capability'] ?? 'manage_options';
 
 			add_menu_page(
@@ -197,7 +248,7 @@ class Core {
 	 * @param string $hook The current admin page hook.
 	 */
 	public function enqueue_scripts( $hook ) {
-		$pages               = $this->get_pages();
+		$pages               = array_diff_key( $this->get_pages(), $this->screenless );
 		$current_page_slug   = null;
 		$current_page_config = null;
 

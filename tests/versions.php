@@ -2,7 +2,7 @@
 /**
  * Two versions of the package side by side, in the load order the run asks for.
  *
- * Run it twice: as it is, and with the argument `other-first`.
+ * Run it three times: as it is, with the argument `other-first`, and with `early-abilities`.
  *
  * @package WPSockets
  */
@@ -26,7 +26,15 @@ $core  = function ( $api ) use ( $ns ) {
 fx_reset();
 delete_option( 'fx_other' );
 
-check( 'nothing was logged while the two copies loaded', array() === $boot );
+// The same option in both copies: the first copy wins.
+$early = $GLOBALS['fx_early'];
+$win   = $first ? $other : $main;
+$lose  = $first ? $main : $other;
+$w     = $win === $main ? 'main' : 'other';
+$l     = $lose === $main ? 'main' : 'other';
+$mine  = array_values( preg_grep( '/^PHP: |fx-other|fx-claim|fx_claim|fx-twin/', $boot ) );
+check( 'at boot the later copy refused its page with one notice, naming the page and the option', 1 === count( $mine ) && false !== strpos( $mine[0], '"fx-claim-' . $l . '"' ) && false !== strpos( $mine[0], '"fx_claim"' ) );
+check( 'and nothing else was logged', $early || 1 === count( $boot ) );
 check( 'the two API objects are different classes, each in the namespace of its version', '9.9.9-rc.1' === $other->version() && 'WPSockets\\' . 'V9_9_9_rc_1' === $ns( $other ) && $ns( $main ) !== $ns( $other ) && ! $other instanceof $main );
 $declared = get_declared_classes();
 check( 'the switch says which copy loads first', $first === ( array_search( get_class( $other ), $declared, true ) < array_search( get_class( $main ), $declared, true ) ) );
@@ -67,6 +75,27 @@ $loaders = count( spl_autoload_functions() );
 $same    = require __DIR__ . '/.copies/same/wp-sockets.php';
 check( 'the same version from another folder gives the same object and declares nothing', $same === $main && get_declared_classes() === $classes && count( spl_autoload_functions() ) === $loaders );
 
-check( 'no warning was logged, and no notice about the second copy', array() === preg_grep( '/^PHP: |fx-other|fx_other|fx-fmt|fx_fmt/', $GLOBALS['fx_log'] ) );
+delete_option( 'fx_claim' );
+check( 'the refused page is no page of its copy', array() === $lose->get_settings( 'fx-claim-' . $l ) && is_wp_error( $lose->validate_settings( 'fx-claim-' . $l, array() ) ) && ! isset( $core( $lose )->get_pages()[ 'fx-claim-' . $l ] ) );
+check( 'the first copy keeps its page, and the setting has one sanitizer', array( 'a' => $w ) === $win->get_settings( 'fx-claim-' . $w ) && isset( $registered['fx_claim'] ) && 1 === count( $GLOBALS['wp_filter']['sanitize_option_fx_claim']->callbacks[10] ) );
+check( 'the refused page has no abilities, or none that run if they were listed before it was refused', $early ? is_wp_error( wp_get_ability( 'fx-claim-' . $l . '/get-settings' )->execute( array() ) ) : ! wp_has_ability( 'fx-claim-' . $l . '/get-settings' ) );
+check( 'the first copy has them', array( 'a' => $w ) === wp_get_ability( 'fx-claim-' . $w . '/get-settings' )->execute( array() )['values'] );
+
+// The same slug in both copies. The menu is built in boot order, as WordPress would.
+$before = count( $GLOBALS['fx_log'] );
+$core( $win )->register_admin_pages();
+$core( $lose )->register_admin_pages();
+$said  = array_slice( $GLOBALS['fx_log'], $before );
+$menus = array_count_values( array_column( $GLOBALS['menu'], 2 ) );
+check( 'a slug that is an admin page already is refused with one notice naming it', 1 === count( $said ) && false !== strpos( $said[0], '"fx-twin"' ) && 1 === $menus['fx-twin'] );
+check( 'a page refused for its option has no menu entry either', ! isset( $menus[ 'fx-claim-' . $l ] ) && 1 === $menus[ 'fx-claim-' . $w ] );
+check( 'only the first copy serves that screen', array( $win->script_handle() ) === $enqueued( $win, 'fx-twin' ) && array() === $enqueued( $lose, 'fx-twin' ) && array() === $enqueued( $lose, 'fx-claim-' . $l ) );
+check( 'a page refused for its slug alone keeps its setting', isset( $registered['fx_twin_main'], $registered['fx_twin_other'] ) );
+$core( $win )->register_admin_pages();
+$core( $win )->register_settings();
+$core( $lose )->register_admin_pages();
+check( 'a copy never refuses its own pages when its hooks run again', $before + 1 === count( $GLOBALS['fx_log'] ) && array( $win->script_handle() ) === $enqueued( $win, 'fx-twin' ) && isset( $core( $win )->get_pages()[ 'fx-claim-' . $w ] ) );
+
+check( 'no warning was logged', array() === preg_grep( '/^PHP: /', $GLOBALS['fx_log'] ) );
 
 finish();
