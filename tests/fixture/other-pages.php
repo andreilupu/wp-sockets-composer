@@ -32,13 +32,13 @@ add_action(
 		// has abilities, under its slug, or the namespace they get.
 		$claims = array(
 			array( 'other', 'fx-claim-other', 'fx_claim', true ),
-			array( 'other', 'fx-twin', 'fx_twin_other', false ),
+			array( 'other', 'fx-twin', 'fx_twin_other', 'fx-twin-other' ),
 			array( 'other', 'fx-both', 'fx_both', false ),
 			array( 'other', 'fx-both-too', 'fx_both', false ),
 			array( 'other', 'fx-store-other', 'fx_twin_main', false, 'custom' ),
 			array( 'other', 'fx-name-other', 'fx_name_other', 'fx-name' ),
 			array( 'main', 'fx-claim-main', 'fx_claim', true ),
-			array( 'main', 'fx-twin', 'fx_twin_main', false ),
+			array( 'main', 'fx-twin', 'fx_twin_main', 'fx-twin-main' ),
 			array( 'main', 'fx-both', 'fx_both', false ),
 			array( 'main', 'fx-both-too', 'fx_both', false ),
 			array( 'main', 'fx-store-main', 'fx_twin_other', false, 'custom' ),

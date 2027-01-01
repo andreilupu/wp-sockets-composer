@@ -135,7 +135,7 @@ check( 'a slug that is an admin page already is refused with one notice naming i
 check( 'the same slug and the same option is the option notice only', array() === preg_grep( '/"fx-both/', $built ) && 1 === $menus['fx-both'] && array( $win->script_handle() ) === $enqueued( $win, 'fx-both' ) && array() === $enqueued( $lose, 'fx-both' ) );
 check( 'a page refused for its option has no menu entry either', ! isset( $menus[ 'fx-claim-' . $l ] ) && 1 === $menus[ 'fx-claim-' . $w ] );
 check( 'only the first copy serves that screen', array( $win->script_handle() ) === $enqueued( $win, 'fx-twin' ) && array() === $enqueued( $lose, 'fx-twin' ) && array() === $enqueued( $lose, 'fx-claim-' . $l ) );
-check( 'a page refused for its slug alone keeps its setting', isset( $registered['fx_twin_main'], $registered['fx_twin_other'] ) );
+check( 'a page refused for its slug alone keeps its setting and its abilities, and each ability reads the page of its own plugin', isset( $registered['fx_twin_main'], $registered['fx_twin_other'] ) && array( 'a' => 'main' ) === wp_get_ability( 'fx-twin-main/get-settings' )->execute( array() )['values'] && array( 'a' => 'other' ) === wp_get_ability( 'fx-twin-other/get-settings' )->execute( array() )['values'] );
 check( 'ability names go to the plugin that came first, and the later page keeps its setting and its screen', 'fx-name-' . $w === wp_get_ability( 'fx-name/get-settings' )->get_meta()['wp_sockets_page'] && isset( $registered['fx_name_main'], $registered['fx_name_other'] ) && 1 === $menus[ 'fx-name-' . $l ] );
 $before = count( $GLOBALS['fx_log'] );
 $core( $win )->register_admin_pages();
