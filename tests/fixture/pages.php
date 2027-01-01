@@ -207,6 +207,26 @@ add_action(
 			)
 		);
 
+		// A page whose developer brings the store.
+		$page(
+			'fx-own',
+			array(
+				$text( 'plain' ),
+				array(
+					'id'      => 'count',
+					'type'    => 'number',
+					'label'   => 'Count',
+					'max'     => 10,
+					'default' => 3,
+				),
+			),
+			array(
+				'id'        => 'fx_own',
+				'store'     => 'my_table',
+				'abilities' => true,
+			)
+		);
+
 		// Fields without a declared default: their empty value is outside their schema.
 		$bare = array(
 			array(

@@ -58,9 +58,26 @@ class Abilities {
 		}
 
 		$late = self::$registered || ( did_action( 'wp_abilities_api_init' ) && ! doing_action( 'wp_abilities_api_init' ) );
-		if ( $late && self::options( $slug, $config )['enabled'] ) {
-			self::report( sprintf( 'Page "%s" was registered after abilities were initialised, so it has none.', $slug ) );
+		if ( $late && ! self::report_store( $slug, $config ) && self::options( $slug, $config )['enabled'] ) {
+			Fields::notice( sprintf( 'Page "%s" was registered after abilities were initialised, so it has none.', $slug ) );
 		}
+	}
+
+	/**
+	 * Report a page that asks for abilities but brings its own store: they could not read or write it.
+	 *
+	 * @param string $slug   Page slug.
+	 * @param array  $config Page config.
+	 * @return bool Whether it is such a page.
+	 */
+	private static function report_store( string $slug, array $config ): bool {
+		if ( empty( $config['abilities'] ) || 'option' === Fields::store( $config ) ) {
+			return false;
+		}
+
+		Fields::notice( sprintf( 'Page "%s" has no abilities: they work only with the "option" store.', $slug ) );
+
+		return true;
 	}
 
 	/**
@@ -75,8 +92,9 @@ class Abilities {
 		$args      = is_array( $abilities ) ? $abilities : array();
 		$enabled   = false;
 
-		// The filter cannot switch on a page whose developer never asked for abilities.
-		if ( $abilities ) {
+		// The filter cannot switch on a page whose developer never asked for abilities, or whose
+		// values are in a store the package does not know.
+		if ( $abilities && 'option' === Fields::store( $config ) ) {
 			$enabled = $args['enabled'] ?? true;
 			if ( is_callable( $enabled ) ) {
 				$enabled = call_user_func( $enabled );
@@ -156,7 +174,7 @@ class Abilities {
 
 		foreach ( Core::instance()->get_pages() as $slug => $config ) {
 			$slug = (string) $slug;
-			if ( self::options( $slug, $config )['enabled'] ) {
+			if ( ! self::report_store( $slug, $config ) && self::options( $slug, $config )['enabled'] ) {
 				self::register_page( $slug, $config );
 			}
 		}
@@ -532,7 +550,7 @@ class Abilities {
 				return self::refusal( $config, $fields, (string) $id );
 			}
 
-			$value = self::to_stored( $visible[ $id ], $value );
+			$value = Settings::to_stored( $visible[ $id ], $value );
 			if ( is_wp_error( $value ) ) {
 				return $value;
 			}
@@ -620,20 +638,6 @@ class Abilities {
 	}
 
 	/**
-	 * Check one value and turn it into the form to store, the way a normal save does.
-	 *
-	 * @param array $field Field definition.
-	 * @param mixed $value Value in schema form.
-	 * @return mixed|\WP_Error
-	 */
-	private static function to_stored( array $field, $value ) {
-		$value = Values::cast( $field, $value );
-		$valid = Values::validate( $field, $value );
-
-		return is_wp_error( $valid ) ? $valid : Settings::storable( $field, $value );
-	}
-
-	/**
 	 * Why abilities may not touch a field.
 	 *
 	 * @param array  $config Page config.
@@ -661,7 +665,7 @@ class Abilities {
 
 		return new \WP_Error(
 			'wp_sockets_field_unknown',
-			sprintf( 'There is no field "%s" on this page.', $id ),
+			Settings::unknown_field( $id ),
 			array(
 				'status' => 400,
 				'field'  => $id,
@@ -681,18 +685,18 @@ class Abilities {
 		$unknown = array_diff( $only, array_keys( self::SUFFIXES ) );
 
 		if ( $unknown ) {
-			self::report( sprintf( 'Page "%s": unknown entries in "only" were ignored: %s.', $slug, implode( ', ', $unknown ) ) );
+			Fields::notice( sprintf( 'Page "%s": unknown entries in "only" were ignored: %s.', $slug, implode( ', ', $unknown ) ) );
 		}
 
 		if ( '' === $options['namespace'] ) {
-			self::report( sprintf( 'Page "%s" has no abilities: no namespace can be made from its id. Set abilities[namespace].', $slug ) );
+			Fields::notice( sprintf( 'Page "%s" has no abilities: no namespace can be made from its id. Set abilities[namespace].', $slug ) );
 			return;
 		}
 
 		$names = self::names( $slug, $config );
 		foreach ( $names as $name ) {
 			if ( wp_has_ability( $name ) ) {
-				self::report( sprintf( 'Page "%s" has no abilities: "%s" is already registered.', $slug, $name ) );
+				Fields::notice( sprintf( 'Page "%s" has no abilities: "%s" is already registered.', $slug, $name ) );
 				return;
 			}
 		}
@@ -703,18 +707,18 @@ class Abilities {
 		if ( ! empty( $config['exclude_from_abilities'] ) ) {
 			$typos = Fields::unknown_exclusions( $config );
 			if ( $typos ) {
-				self::report( sprintf( 'Page "%s": "exclude_from_abilities" names no such field: %s.', $slug, implode( ', ', $typos ) ) );
+				Fields::notice( sprintf( 'Page "%s": "exclude_from_abilities" names no such field: %s.', $slug, implode( ', ', $typos ) ) );
 			}
 
 			$parents = Fields::excluded_by_child( $config, $fields );
 			if ( $parents ) {
-				self::report( sprintf( 'Page "%s": "exclude_from_abilities" names a child of a repeater or custom field, so the whole field was excluded: %s.', $slug, implode( ', ', $parents ) ) );
+				Fields::notice( sprintf( 'Page "%s": "exclude_from_abilities" names a child of a repeater or custom field, so the whole field was excluded: %s.', $slug, implode( ', ', $parents ) ) );
 			}
 		}
 
 		$untyped = self::untyped( $fields, Fields::exclusions( $config ) );
 		if ( $untyped ) {
-			self::report( sprintf( 'Page "%s": custom fields without a "schema" are left out of abilities: %s.', $slug, implode( ', ', $untyped ) ) );
+			Fields::notice( sprintf( 'Page "%s": custom fields without a "schema" are left out of abilities: %s.', $slug, implode( ', ', $untyped ) ) );
 		}
 
 		$definitions = self::definitions( $slug, (string) $config['page_title'], Fields::visible( $config, $fields ) );
@@ -1044,14 +1048,5 @@ class Abilities {
 	 */
 	private static function slugify( string $text ): string {
 		return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( $text ) ), '-' );
-	}
-
-	/**
-	 * Tell the developer about a config problem.
-	 *
-	 * @param string $message What is wrong.
-	 */
-	private static function report( string $message ): void {
-		_doing_it_wrong( 'wp_sockets_register_page', esc_html( $message ), '0.1.0' );
 	}
 }

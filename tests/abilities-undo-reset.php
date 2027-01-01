@@ -70,7 +70,7 @@ $page(
 		),
 	)
 );
-$page( 'fx-pair-b', 'b', array( array( 'id' => 'other', 'type' => 'text' ) ) );
+$page( 'fx-pair-b', 'b', array( array( 'id' => 'other', 'type' => 'text' ), array( 'id' => 'short', 'type' => 'text', 'maxLength' => 5 ), array( 'id' => 'motto', 'type' => 'text', 'maxLength' => 5, 'default' => 'a < b' ) ) );
 
 fx_reset();
 $history = 'fx_basic_settings_wp_sockets_history';
@@ -327,6 +327,19 @@ delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
 $r = wp_get_ability( 'fx-pair/a-update-settings' )->execute( array( 'values' => array( 'onoff' => true ) ) );
 check( 'a write is stored where its stored form cannot be read back', ! is_wp_error( $r ) && 'yes' === ( get_option( 'fx_pair' )['onoff'] ?? null ) );
+delete_option( 'fx_pair' );
+delete_option( 'fx_pair_wp_sockets_history' );
+
+// Text at its length limit goes through every write as it is.
+fx_seed( 'fx_pair', array( 'motto' => 'Mine' ) );
+$b_up = wp_get_ability( 'fx-pair/b-update-settings' );
+$r    = $b_up->execute( array( 'values' => array( 'short' => 'a < b' ) ) );
+check( 'an ability stores text at its length limit as sent', ! is_wp_error( $r ) && 'a < b' === $r['values']['short'] && 'a < b' === get_option( 'fx_pair' )['short'] );
+$b_up->execute( array( 'values' => array( 'short' => 'next' ) ) );
+$r = wp_get_ability( 'fx-pair/b-undo-settings-change' )->execute( array() );
+check( 'undo puts such text back', ! is_wp_error( $r ) && array( 'short' ) === $r['restored'] && 'a < b' === get_option( 'fx_pair' )['short'] );
+$r = wp_get_ability( 'fx-pair/b-reset-settings' )->execute( array( 'fields' => array( 'motto' ) ) );
+check( 'reset stores such a default', ! is_wp_error( $r ) && array( 'motto' ) === $r['changed'] && 'a < b' === get_option( 'fx_pair' )['motto'] );
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
 

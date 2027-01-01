@@ -27,6 +27,11 @@ check( 'repeater over limit', is_wp_error( Values::validate( $f['rows'], array_f
 check( 'custom schema validated', true === Values::validate( $f['tags'], array( 'a' ) ) && is_wp_error( Values::validate( $f['tags'], 'a' ) ) );
 $raw = " <b>hi</b> 1 < 2\n a%20b ";
 check( 'text and textarea are not altered', Values::sanitize( $f['title'], $raw ) === $raw && Values::sanitize( $f['notes'], $raw ) === $raw );
+check( 'nor is text in a row', array( array( 'name' => $raw, 'qty' => 1 ) ) === Values::sanitize( $f['rows'], array( array( 'name' => $raw, 'qty' => 1 ) ) ) );
+$plain                      = $f['title'];
+$plain['sanitize_callback'] = 'sanitize_text_field';
+check( 'a sanitize_callback cleans the text of a field that wants it', 'hi 1 &lt; 2 ab' === Values::sanitize( $plain, $raw ) );
+check( 'strings in a custom schema are not altered', array( ' <b>x</b> %20' ) === Values::sanitize( $f['tags'], array( ' <b>x</b> %20' ) ) );
 check( 'a select value is not altered', 'a  <b>' === Values::sanitize( $f['mode'], 'a  <b>' ) );
 check( 'a number can be null and a select empty, whatever the default', true === Values::validate( $f['count'], null ) && true === Values::validate( $f['mode'], '' ) );
 check( 'a cleared number and select read as cleared', null === Values::prepare( $f['count'], '' ) && null === Values::prepare( $f['count'], null ) && '' === Values::prepare( $f['mode'], '' ) );

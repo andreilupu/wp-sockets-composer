@@ -116,9 +116,22 @@ class Core {
 	 */
 	public function register_settings() {
 		$options = array();
+		$stores  = array();
 		foreach ( $this->get_pages() as $page_slug => $config ) {
 			// If the page has a specific setting ID, use it. Otherwise use the page slug.
-			$options[ $config['id'] ?? $page_slug ][] = $config;
+			$option_name = $config['id'] ?? $page_slug;
+			$store       = Fields::store( $config );
+
+			// The option may be registered for one page and not for the other, whose fields then go unchecked.
+			if ( array_key_exists( $option_name, $stores ) && $stores[ $option_name ] !== $store ) {
+				Fields::notice( sprintf( 'Pages that share the option id "%s" do not all use the same "store".', $option_name ) );
+			}
+			$stores[ $option_name ] = $store;
+
+			// Saving is up to the developer's own store.
+			if ( 'option' === $store ) {
+				$options[ $option_name ][] = $config;
+			}
 		}
 
 		// Once per option: a second sanitizer would not know the fields of the other pages sharing it.
@@ -244,6 +257,7 @@ class Core {
 			'title'          => $current_page_config['page_title'] ?? '',
 			'withSaveButton' => $current_page_config['withSaveButton'] ?? true,
 			'autosave'       => $current_page_config['autosave'] ?? false,
+			'store'          => Fields::store( $current_page_config ),
 		);
 
 		// Use the correct option name (ID if set, otherwise slug).

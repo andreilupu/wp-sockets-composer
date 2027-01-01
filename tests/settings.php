@@ -86,7 +86,7 @@ $register(
 );
 fx_seed( 'fx_form', array( 'email' => 'a@example.test' ) );
 $res = fx_save( 'fx_form', array( 'email' => 'nope' ) );
-check( 'invalid dataform email keeps stored value', 200 === $res->get_status() && array( 'email' => 'a@example.test' ) === get_option( 'fx_form' ) );
+check( 'invalid email keeps stored value', 200 === $res->get_status() && array( 'email' => 'a@example.test' ) === get_option( 'fx_form' ) );
 
 $yes_no = array(
 	'id'                => 'flag',
@@ -342,9 +342,38 @@ delete_option( 'fx_shared' );
 
 // Text is code as often as prose: it must come back byte for byte.
 foreach ( array( "if (a<b && c>d) { x = '<div>'; }", "url('a%20b.png')" ) as $code ) {
-	fx_save( 'fx_basic_settings', array( 'notes' => $code ) );
-	check( "a textarea keeps {$code}", get_option( 'fx_basic_settings' )['notes'] === $code );
+	fx_save( 'fx_basic_settings', array( 'notes' => $code, 'rows' => array( array( 'name' => $code ) ) ) );
+	$o = get_option( 'fx_basic_settings' );
+	check( "a textarea and text in a row keep {$code}", $code === $o['notes'] && array( array( 'name' => $code ) ) === $o['rows'] );
 }
+$register(
+	'fx_text',
+	array(
+		array( 'id' => 'short', 'type' => 'text', 'maxLength' => 5 ),
+		array( 'id' => 'key', 'type' => 'text', 'secret' => true ),
+		array( 'id' => 'plain', 'type' => 'text', 'sanitize_callback' => 'sanitize_text_field' ),
+	)
+);
+fx_save( 'fx_text', array( 'short' => 'a < b', 'key' => 'k%2Fey<x>1', 'plain' => ' <b>x</b> ' ) );
+check( 'text at its length limit and a key are stored as sent, a field with a sanitizer is cleaned', array( 'short' => 'a < b', 'key' => 'k%2Fey<x>1', 'plain' => 'x' ) === get_option( 'fx_text' ) );
+delete_option( 'fx_text' );
+
+// Every built-in type is checked wherever it sits.
+$trio = array(
+	array( 'id' => 'on', 'type' => 'toggle' ),
+	array( 'id' => 'mail', 'type' => 'email' ),
+	array( 'id' => 'pass', 'type' => 'password' ),
+);
+$register( 'fx_trio', array_merge( $trio, array( array( 'id' => 'rows', 'type' => 'repeater', 'children' => $trio ), array( 'id' => 'tint', 'type' => 'color', 'schema' => array( 'type' => 'object' ) ) ) ) );
+$sent = array( 'on' => '1', 'mail' => 'a@example.test', 'pass' => ' p<b>%41 ' );
+$kept = array( 'on' => true, 'mail' => 'a@example.test', 'pass' => ' p<b>%41 ' );
+$tint = array( 'r' => '<1>' );
+fx_save( 'fx_trio', $sent + array( 'rows' => array( $sent ), 'tint' => $tint ) );
+$all = $kept + array( 'rows' => array( $kept ), 'tint' => $tint );
+check( 'toggle, email and password are stored by their rules at the top level and in rows', get_option( 'fx_trio' ) === $all );
+fx_save( 'fx_trio', array( 'on' => 'maybe', 'mail' => 'nope', 'rows' => array( array( 'mail' => 'nope' ) ), 'tint' => 'red' ) );
+check( 'and what breaks a rule, or the schema of a custom color, keeps the stored value', get_option( 'fx_trio' ) === $all );
+delete_option( 'fx_trio' );
 
 // A tab needs no type. A custom type may render its children, which the package cannot know.
 $inside = array(

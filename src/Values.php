@@ -139,14 +139,15 @@ class Values {
 	}
 
 	/**
-	 * Turn a stored value into schema form. Secret repeater children are left out.
+	 * Turn a stored value into schema form. Secret repeater children are left out unless asked for.
 	 * What cannot be read as the schema gives the default: for a repeater, one row value at a time.
 	 *
-	 * @param array $field  Field definition.
-	 * @param mixed $stored Stored value.
+	 * @param array $field   Field definition.
+	 * @param mixed $stored  Stored value.
+	 * @param bool  $secrets Whether to keep secret children. For the plugin's own code only.
 	 * @return mixed
 	 */
-	public static function prepare( array $field, $stored ) {
+	public static function prepare( array $field, $stored, bool $secrets = false ) {
 		$callback = $field['prepare_callback'];
 		$value    = $callback ? call_user_func( $callback, $stored ) : $stored;
 
@@ -157,10 +158,10 @@ class Values {
 				// Already in schema form: preparing the children would convert it twice.
 				$value = self::repair_rows( $field['children'], $value );
 			} else {
-				$value = self::prepare_rows( $field['children'], $value );
+				$value = self::prepare_rows( $field['children'], $value, $secrets );
 			}
 
-			return self::strip_secrets( $field['children'], $value );
+			return $secrets ? $value : self::strip_secrets( $field['children'], $value );
 		}
 
 		if ( ! $callback ) {
@@ -240,7 +241,7 @@ class Values {
 	}
 
 	/**
-	 * Sanitize a string field of a dataform by what it holds.
+	 * Sanitize a string field, such as an email, by what it holds.
 	 *
 	 * @param string $type  Socket type.
 	 * @param string $value Value.
@@ -479,9 +480,10 @@ class Values {
 	 *
 	 * @param array $children Child definitions.
 	 * @param mixed $rows     Stored rows.
+	 * @param bool  $secrets  Whether to keep secret children.
 	 * @return array
 	 */
-	private static function prepare_rows( array $children, $rows ): array {
+	private static function prepare_rows( array $children, $rows, bool $secrets ): array {
 		$prepared = array();
 		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
 			if ( ! is_array( $row ) && ! is_object( $row ) ) {
@@ -489,7 +491,7 @@ class Values {
 			}
 			$item = array();
 			foreach ( array_intersect_key( (array) $row, $children ) as $id => $value ) {
-				$item[ $id ] = self::prepare( $children[ $id ], $value );
+				$item[ $id ] = self::prepare( $children[ $id ], $value, $secrets );
 			}
 			$prepared[] = $item;
 		}
