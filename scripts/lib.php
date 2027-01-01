@@ -34,70 +34,165 @@ function namespace_of( string $version ): string {
  *
  * @param string $root Folder of the package.
  * @return string
- * @throws \RuntimeException When src/Sockets.php names no version.
+ * @throws \RuntimeException When src/Sockets.php cannot be read or names no version.
  */
 function read_version( string $root ): string {
-	$file = $root . '/src/Sockets.php';
-	$code = is_file( $file ) ? file_get_contents( $file ) : '';
-	if ( ! preg_match( "/const VERSION = '([^']*)';/", $code, $found ) ) {
-		throw new \RuntimeException( "No version found in {$file}." );
+	if ( ! preg_match( "/const VERSION = '([^']*)';/", read_file( $root, 'src/Sockets.php' ), $found ) ) {
+		throw new \RuntimeException( "No version found in {$root}/src/Sockets.php." );
 	}
 	return $found[1];
 }
 
 /**
+ * The text of a file of the package.
+ *
+ * @param string $root Folder of the package.
+ * @param string $path Relative path of the file.
+ * @return string
+ * @throws \RuntimeException When the file cannot be read.
+ */
+function read_file( string $root, string $path ): string {
+	$file = $root . '/' . $path;
+	$text = is_file( $file ) && is_readable( $file ) ? file_get_contents( $file ) : false;
+	if ( false === $text ) {
+		throw new \RuntimeException( "Could not read {$path}." );
+	}
+	return $text;
+}
+
+/**
+ * The PHP files of a folder of the package, subfolders included, without those of .copies.
+ *
+ * @param string $root   Folder of the package.
+ * @param string $folder Folder in it. A missing one has no files.
+ * @return string[] Relative paths.
+ */
+function php_files( string $root, string $folder ): array {
+	if ( ! is_dir( $root . '/' . $folder ) ) {
+		return array();
+	}
+	$inside = new \RecursiveCallbackFilterIterator(
+		new \RecursiveDirectoryIterator( $root . '/' . $folder, \FilesystemIterator::SKIP_DOTS ),
+		static function ( $item ) {
+			return $item->isDir() ? '.copies' !== $item->getFilename() : 'php' === $item->getExtension();
+		}
+	);
+
+	$paths = array();
+	foreach ( new \RecursiveIteratorIterator( $inside ) as $file ) {
+		$paths[] = substr( $file->getPathname(), strlen( $root ) + 1 );
+	}
+	return $paths;
+}
+
+/**
+ * Whether a file carries one of the given namespaces of the package, and names no other.
+ *
+ * @param string   $path       Relative path of the file. One in tests/ may name none.
+ * @param string   $text       Its text.
+ * @param string[] $namespaces Namespaces, as namespace_of() gives them.
+ * @return bool
+ */
+function carries( string $path, string $text, array $namespaces ): bool {
+	$text = str_replace( '\\\\', '\\', $text );
+	preg_match_all( '/WPSockets\\\\V\d\w*/', $text, $named );
+	if ( array_diff( $named[0], $namespaces ) ) {
+		return false;
+	}
+	if ( 0 === strpos( $path, 'tests/' ) ) {
+		return true;
+	}
+
+	$place = 'composer.json' === $path ? '/"(WPSockets\\\\V\d\w*)\\\\"\s*:/' : '/^namespace (WPSockets\\\\V\d\w*)[;\\\\]/m';
+	return 1 === preg_match( $place, $text );
+}
+
+/**
+ * The shipped files that do not carry the namespace of the version the tree carries.
+ *
+ * Looks at the PHP files of src/, the entry file and the autoload key of composer.json.
+ *
+ * @param string $root Folder of the package.
+ * @return string[] Relative paths, sorted.
+ */
+function unstamped( string $root ): array {
+	$namespace = namespace_of( read_version( $root ) );
+	$paths     = array();
+	foreach ( array_merge( array( 'wp-sockets.php', 'composer.json' ), php_files( $root, 'src' ) ) as $path ) {
+		if ( ! carries( $path, read_file( $root, $path ), array( $namespace ) ) ) {
+			$paths[] = $path;
+		}
+	}
+
+	sort( $paths );
+	return $paths;
+}
+
+/**
  * Rewrite a tree of the package to carry another version.
  *
- * Covers the PHP files of src/ and tests/, the entry file and composer.json.
+ * Covers the PHP files of src/ and tests/, the entry file and composer.json. Every file is read and
+ * checked before the first one is written. A file that carries the new namespace already is accepted:
+ * the same call finishes a run that stopped partway.
  *
  * @param string $root    Folder of the package.
  * @param string $version New version.
  * @return string[] Relative paths of the files rewritten, sorted.
  * @throws \InvalidArgumentException When the version is not accepted.
- * @throws \RuntimeException         When a file cannot be written.
+ * @throws \RuntimeException         When the files do not all carry one namespace, or one cannot be read or written.
  */
 function stamp( string $root, string $version ): array {
 	if ( ! is_version( $version ) ) {
 		throw new \InvalidArgumentException( "\"{$version}\" is not an accepted version. Use MAJOR.MINOR.PATCH, optionally followed by -alpha.N, -beta.N or -rc.N, optionally followed by -dev." );
 	}
 
+	// The old namespace comes from here, not from VERSION, which may have been edited by hand.
+	$source = 'src/Sockets.php';
+	if ( ! preg_match( '/^namespace (WPSockets\\\\V\d\w*);$/m', read_file( $root, $source ), $found ) ) {
+		throw new \RuntimeException( "No namespace of a version found in {$source}." );
+	}
+	$old     = $found[1];
+	$new     = namespace_of( $version );
 	$current = read_version( $root );
-	$old     = substr( namespace_of( $current ), strlen( 'WPSockets\\' ) );
-	$new     = substr( namespace_of( $version ), strlen( 'WPSockets\\' ) );
 
-	$paths = array( 'wp-sockets.php', 'composer.json' );
-	foreach ( array( 'src', 'tests' ) as $folder ) {
-		// A shipped package has no tests.
-		if ( ! is_dir( $root . '/' . $folder ) ) {
+	// That file goes last, so that a run that stops before it leaves the old namespace to be found.
+	$paths   = array_merge( array( 'wp-sockets.php', 'composer.json' ), php_files( $root, 'src' ), php_files( $root, 'tests' ) );
+	$paths   = array_diff( $paths, array( $source ) );
+	$paths[] = $source;
+
+	$pattern = '/(WPSockets\\\\{1,2})' . preg_quote( substr( $old, strlen( 'WPSockets\\' ) ), '/' ) . '(?![A-Za-z0-9_])/';
+	$odd     = array();
+	$stamped = array();
+	foreach ( $paths as $path ) {
+		$text = read_file( $root, $path );
+		if ( ! carries( $path, $text, array( $old, $new ) ) ) {
+			$odd[] = $path;
 			continue;
 		}
-		$inside = new \RecursiveCallbackFilterIterator(
-			new \RecursiveDirectoryIterator( $root . '/' . $folder, \FilesystemIterator::SKIP_DOTS ),
-			static function ( $item ) {
-				return $item->isDir() ? '.copies' !== $item->getFilename() : 'php' === $item->getExtension();
-			}
-		);
-		foreach ( new \RecursiveIteratorIterator( $inside ) as $file ) {
-			$paths[] = substr( $file->getPathname(), strlen( $root ) + 1 );
+
+		$rewritten = preg_replace( $pattern, '${1}' . substr( $new, strlen( 'WPSockets\\' ) ), $text );
+		if ( null === $rewritten ) {
+			throw new \RuntimeException( "Could not rewrite {$path}." );
+		}
+		if ( $source === $path ) {
+			$rewritten = str_replace( "const VERSION = '{$current}';", "const VERSION = '{$version}';", $rewritten );
+		}
+		if ( $rewritten !== $text ) {
+			$stamped[ $path ] = $rewritten;
 		}
 	}
+	if ( $odd ) {
+		sort( $odd );
+		throw new \RuntimeException( "Nothing was written. These files do not carry the namespace {$old} of {$source}:\n" . implode( "\n", $odd ) );
+	}
 
-	$changed = array();
-	foreach ( $paths as $path ) {
-		$text    = file_get_contents( $root . '/' . $path );
-		$stamped = preg_replace( '/(WPSockets\\\\{1,2})' . preg_quote( $old, '/' ) . '(?![A-Za-z0-9_])/', '${1}' . $new, $text );
-		if ( 'src/Sockets.php' === $path ) {
-			$stamped = str_replace( "const VERSION = '{$current}';", "const VERSION = '{$version}';", $stamped );
-		}
-		if ( $stamped === $text ) {
-			continue;
-		}
-		if ( false === file_put_contents( $root . '/' . $path, $stamped ) ) {
+	foreach ( $stamped as $path => $text ) {
+		if ( false === file_put_contents( $root . '/' . $path, $text ) ) {
 			throw new \RuntimeException( "Could not write {$path}." );
 		}
-		$changed[] = $path;
 	}
 
+	$changed = array_keys( $stamped );
 	sort( $changed );
 	return $changed;
 }

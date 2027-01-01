@@ -20,14 +20,19 @@ if ( 0 !== $head_status || 0 !== $list_status ) {
 }
 
 try {
-	$version = read_version( $root );
-	$problem = release_problem( $version, $tags_at_head, $tags );
+	$version   = read_version( $root );
+	$problem   = release_problem( $version, $tags_at_head, $tags );
+	$problems  = '' === $problem ? array() : array( $problem );
+	$namespace = namespace_of( $version );
+	foreach ( unstamped( $root ) as $unstamped ) {
+		$problems[] = "{$unstamped} does not carry the namespace {$namespace} of the version.";
+	}
 } catch ( \RuntimeException $e ) {
-	$problem = $e->getMessage();
+	$problems = array( $e->getMessage() );
 }
 
-if ( '' !== $problem ) {
-	fwrite( STDERR, $problem . "\n" );
+if ( $problems ) {
+	fwrite( STDERR, implode( "\n", $problems ) . "\n" );
 	exit( 1 );
 }
 echo "OK: {$version}\n";
