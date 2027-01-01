@@ -76,6 +76,32 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
 } );
 ```
 
+### Loading your script on a page of another plugin
+
+To add a socket type to a page of another plugin, you need a field of that type on the page (see [Changing a page of another plugin](#changing-a-page-of-another-plugin)) and a script that renders it. You cannot use `script_handle()` of your own copy of the package: the other plugin may run on another version, with another handle. There are two ways.
+
+**Depend on `wp-hooks` only**, and call `addFilter()` directly when your script runs, not inside an event handler. The package builds the screen when the DOM is ready, so a normal script of the page has run by then, whether it comes before or after the package's. Do not load it with `async`.
+
+```php
+add_action( 'admin_enqueue_scripts', function ( $hook ) {
+    if ( 'toplevel_page_their-plugin-settings' !== $hook ) {
+        return;
+    }
+
+    wp_enqueue_script(
+        'my-addon-sockets',
+        plugins_url( 'build/sockets.js', __FILE__ ),
+        [ 'wp-hooks', 'wp-components' ],
+        '1.0.0',
+        true
+    );
+} );
+```
+
+**Or ask that plugin for its object.** If it offers a function that returns the object of its copy, use that object's `script_handle()` as a dependency.
+
+The `{appId}` in the filter's name is the option id of that page: its `id`, or its slug if it has none.
+
 ## 2. Data Helpers
 
 Data Helpers manage how data is fetched and saved. By default, the library uses `useOptionDataHelper` which saves to the WordPress Options API. You can override this to save to User Meta, Custom Tables, or external APIs.
@@ -152,7 +178,7 @@ A socket of a custom type is one field, also when it has `children`. The package
 
 ### Filters
 
-Add these before abilities are first used, for example when your plugin loads.
+Add these before abilities are first used, for example when your plugin loads. The exception is `wp_sockets_page_config_{slug}`: add it before `init` priority 100.
 
 | Filter | Arguments | Default | Use |
 |---|---|---|---|

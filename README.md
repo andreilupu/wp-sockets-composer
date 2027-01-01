@@ -7,8 +7,10 @@ A modern, React-powered framework for building WordPress Admin Pages. This libra
 With Composer:
 
 ```bash
-composer require andreilupu/wp-sockets
+composer require andreilupu/wp-sockets:^0.2@alpha
 ```
+
+The `@alpha` flag is needed while the package has only alpha releases.
 
 Or copy the package's folder into your plugin. It needs no build step and no Composer.
 
@@ -16,7 +18,7 @@ Either way, your plugin loads the package by requiring its file `wp-sockets.php`
 
 ## Examples
 
-For complete working examples demonstrating both Composer and NPM integration methods, see the [wp-sockets-examples](https://github.com/andreilupu/wp-sockets-examples) repository.
+For complete working examples demonstrating both Composer and NPM integration methods, see the [wp-sockets-examples](https://github.com/andreilupu/wp-sockets-examples) repository. Its PHP examples still show the functions from before 0.2.0-alpha.1 and will follow: until then, load and call the package as described here.
 
 ## Usage
 
@@ -27,11 +29,20 @@ The file `wp-sockets.php` returns an object, and everything you do with the pack
 ```php
 function my_plugin_sockets() {
     static $sockets;
-    return $sockets ??= require __DIR__ . '/vendor/andreilupu/wp-sockets/wp-sockets.php';
+    if ( null === $sockets ) {
+        $file = __DIR__ . '/vendor/andreilupu/wp-sockets/wp-sockets.php';
+        if ( ! is_file( $file ) && class_exists( '\Composer\InstalledVersions' ) ) {
+            $file = \Composer\InstalledVersions::getInstallPath( 'andreilupu/wp-sockets' ) . '/wp-sockets.php';
+        }
+        $sockets = require $file;
+    }
+    return $sockets;
 }
 ```
 
-Change the path if you copied the folder somewhere else.
+Change the first path if you copied the folder somewhere else.
+
+The second path is only for a site whose plugins are themselves installed by Composer. There the package sits in the site's `vendor` folder, not in your plugin's. Composer installs one version for the whole site, so every plugin on that site runs that one version, and the [isolation between versions](#two-plugins-two-versions) does not apply.
 
 Use `require`, never `require_once`. PHP's `require_once` returns the object only the first time the file is loaded, and `true` after that. Another file of your plugin may have loaded it before. Requiring the file more than once is safe: it returns the same object each time.
 
@@ -322,9 +333,18 @@ my_table_write( $values );
 
 Several plugins on one site can use this package, and each may ship a different version of it. Every plugin runs on exactly the version it shipped. An update of one plugin does not change which version another one runs on. This works because each release has a PHP namespace of its own, and its script and style handles carry the version. Your code does not name that namespace, so updating the package does not mean editing your code for it.
 
-Two plugins that ship the same version share one copy: the files of the plugin that loads first serve both. Inside one copy, a second page with the same slug replaces the first. So start your slugs and option ids with the name of your plugin.
+This holds from 0.2.0-alpha.1 on. Releases before it are not isolated from each other.
 
-This has costs:
+Two plugins that ship the same version share one copy. Its code comes from the plugin that loads first. If the other plugin uses Composer's autoloader, classes loaded later can come from that plugin's folder instead: for a tagged release this is the same code.
+
+**Do not share a slug or an option id between two plugins**, whatever their versions. It is not supported. It only appears to work while both ship the same version, because inside one copy a page has no owner:
+
+- If both register the same slug, the later registration replaces the earlier page, without a notice.
+- If both use the same option id, their pages are treated as pages that share one option.
+
+When one of the plugins then updates the package, they have two copies, and the rules [below](#when-two-copies-claim-the-same-option-or-slug) apply instead: the first one wins and the later page is refused. So start your slugs and option ids with the name of your plugin. A plugin that extends another plugin's page uses the filter [`wp_sockets_page_config_{slug}`](EXTENSIBILITY.md#changing-a-page-of-another-plugin), and registers no page of its own on that slug or option.
+
+Isolation has costs:
 
 - A fix does not spread. It reaches a site only when each plugin updates its own copy of the package, security fixes included.
 - Several versions of the package may be loaded in one request.
@@ -334,9 +354,13 @@ This has costs:
 
 One copy does not know the fields of another, so two copies cannot share an option or a screen. The first one keeps it. That is normally the copy that registered a page first. The later copy reports the clash with `_doing_it_wrong()`, which shows when `WP_DEBUG` is on. The same message is reported once per request.
 
-**The same option.** The copy that registered the option as a setting first keeps it. Every page of a later copy that stores in that option is refused whole. It has no screen, no setting and no ability that can run. An ability that was already listed when the page was refused stays listed, but returns an error. There is one notice per page, which names the page and the option. A page with a [store of its own](#the-store-setting) is not refused.
+**The same option.** The copy that registered the option as a setting first keeps it. Every page of a later copy that stores in that option is refused whole. It has no screen, no setting and no ability that can run. An ability that was already listed when the page was refused stays listed, but returns an error. There is one notice per page, which names the page and the option.
 
-Settings are registered on `init`, at priority 100, so register your pages before that. A page registered later is checked when `register_page()` runs. It is decided at that moment: if a [`wp_sockets_page_config_{slug}`](EXTENSIBILITY.md#changing-a-page-of-another-plugin) filter added afterwards moves its `id` onto another copy's option, it is not checked again. Registering the same slug again with an option that is free makes it a page again. Like any page registered this late, it has no setting, so its screen cannot save.
+**A page with a [store of its own](#the-store-setting) whose option id is a setting of another copy.** It has no screen: no menu entry and no script. The bundled script saves under the option id whatever the `store`, so the screen would save into the other copy's option. There is one notice, which names the page and the option. This applies whichever copy came first. The page is not refused: it stays a page, and `validate_settings()` and `sanitize_settings()` keep working. Give it an option id of its own.
+
+Settings are registered on `init`, at priority 100, so register your pages before that. A page registered later is checked when `register_page()` runs. It is decided at that moment: if a [`wp_sockets_page_config_{slug}`](EXTENSIBILITY.md#changing-a-page-of-another-plugin) filter added afterwards moves its `id` onto another copy's option, it is not checked again. Registering the same slug again with an option that is free makes it a page again.
+
+A page registered this late gets no setting of its own. Unless its option is already registered by the same copy, its screen cannot save. A page registered after the admin menu was built, on `admin_menu` at priority 10, has no screen at all: no menu entry and no script.
 
 For a page refused because of its option, the plugin's own code sees this:
 
@@ -345,8 +369,9 @@ For a page refused because of its option, the plugin's own code sees this:
 | `get_settings()` | The page's fields, with the values stored in the shared option | An empty array |
 | `get_setting()` | The field's value from the shared option | The fallback you pass, not the field's default |
 | `validate_settings()` | Checks as usual | A `WP_Error` |
+| `sanitize_settings()` | Cleans as usual | `$stored` unchanged; `$incoming` is dropped |
 
-**The same slug, with a different option.** The later copy's page loses only its screen: it gets no menu entry and no script. Its setting and its abilities keep working. There is one notice, in admin requests. The same happens if any other plugin already has an admin page with that slug.
+**The same slug, with a different option.** The later copy's page loses only its screen: it gets no menu entry and no script. Its setting and its abilities keep working. There is one notice, in admin requests. The same happens if any other plugin already has a top-level admin page with that slug.
 
 Two copies that each have a page with the same slug also share the filter name `wp_sockets_page_config_{slug}`. A callback on it is applied to the pages of both.
 
@@ -402,15 +427,15 @@ php tests/make-copies.php
 wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/fields.php
 ```
 
-The copies do not follow your changes. After a change under `src/`, run `php tests/make-copies.php` again, or the tests use the old code for the second version.
+The copies do not follow your changes. After a change to the package, run `php tests/make-copies.php` again, or the tests use the old code for the second version.
 
-`tests/versions.php` is run three times: as it is, with the argument `other-first`, which loads the second version before the first, and with `early-abilities`, which lists the abilities before the settings are registered.
+`tests/versions.php` is run four times: as it is, with the argument `other-first`, which loads the second version before the first, with `early-abilities`, which lists the abilities before the settings are registered, and with both.
 
 The WordPress version is `core` in `.wp-env.json`; run `wp-env start --update` after changing it.
 
 ## Releasing
 
-The version is written in several places: the constant `Sockets::VERSION`, the namespace in `wp-sockets.php` and in the PHP files of `src/` and `tests/`, and `composer.json`. `composer set-version` changes them all. It accepts a version such as `1.2.3`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`, optionally followed by `-dev`. It also works on a copy of the package without `tests/`.
+The version is written in several places: the constant `Sockets::VERSION`, the namespace in `wp-sockets.php` and in the PHP files of `src/` and `tests/`, and `composer.json`. `composer set-version` changes them all. It accepts a version such as `1.2.3`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`, optionally followed by `-dev`. It also works on a copy of the package without `tests/`. If the files do not all carry the same namespace, it writes nothing, lists the files that differ from `src/Sockets.php` and exits with an error. If a run stops partway, run the same command again to finish it.
 
 A release is two commits. This example releases `0.2.0-alpha.1`.
 
@@ -436,7 +461,7 @@ A release is two commits. This example releases `0.2.0-alpha.1`.
 
 `composer dump-autoload` is needed each time because Composer's generated files still name the old namespace.
 
-`composer check-version` checks that the steps were followed. On a tagged commit, the tag must be `v` and the version. On any other commit, the version must not be tagged yet. It reads the tags of the repository it runs in. In a checkout without tags, such as a shallow clone, it reports OK even for a version that is already tagged, so fetch the tags first.
+`composer check-version` checks that the steps were followed. On a tagged commit, the tag must be `v` and the version. On any other commit, the version must not be tagged yet. On every commit, it also fails if a PHP file of `src/`, `wp-sockets.php` or `composer.json` does not carry the namespace of `Sockets::VERSION`, for example after the constant was edited by hand. It lists those files; `composer set-version` with that version corrects them. It reads the tags of the repository it runs in. In a checkout without tags, such as a shallow clone, it reports OK even for a version that is already tagged, so fetch the tags first.
 
 ## Requirements
 
