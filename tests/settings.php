@@ -313,13 +313,13 @@ foreach ( $share as $slug => $sockets ) {
 		)
 	);
 }
-$only = function ( $pages ) use ( $share ) {
-	return array_intersect_key( $pages, $share );
-};
-add_filter( 'wp_sockets_pages', $only );
 delete_option( 'fx_shared' );
-Core::instance()->register_settings();
-remove_filter( 'wp_sockets_pages', $only );
+fx_only_pages(
+	array_keys( $share ),
+	function () {
+		Core::instance()->register_settings();
+	}
+);
 
 $sent = array(
 	'a'    => 'newa',

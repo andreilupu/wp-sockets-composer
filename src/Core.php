@@ -86,12 +86,22 @@ class Core {
 	}
 
 	/**
-	 * Get all registered pages.
+	 * Get all registered pages, each one filtered.
 	 *
 	 * @return array
 	 */
 	public function get_pages() {
-		return apply_filters( 'wp_sockets_pages', $this->pages );
+		$pages = array();
+		foreach ( $this->pages as $slug => $config ) {
+			/**
+			 * Filter the config of one page, each time the pages are read.
+			 *
+			 * @param array $config The page's config. A return that is not an array is ignored.
+			 */
+			$filtered       = apply_filters( "wp_sockets_page_config_{$slug}", $config );
+			$pages[ $slug ] = is_array( $filtered ) ? $filtered : $config;
+		}
+		return $pages;
 	}
 
 	/**
@@ -226,7 +236,7 @@ class Core {
 		$js_url = trailingslashit( $assets_url ) . 'index.js';
 
 		wp_enqueue_script(
-			'wp-sockets-js',
+			Sockets::instance()->script_handle(),
 			$js_url,
 			$asset_file['dependencies'],
 			$asset_file['version'],
@@ -249,7 +259,7 @@ class Core {
 
 		// Use wp.domReady to ensure the DOM is fully loaded before mounting React.
 		wp_add_inline_script(
-			'wp-sockets-js',
+			Sockets::instance()->script_handle(),
 			sprintf(
 				'wp.domReady( function() { window.WPSockets.createSocketsWpRoot( "%s", %s ); } );',
 				esc_js( $option_name ),
@@ -261,7 +271,7 @@ class Core {
 			$css_url = trailingslashit( $assets_url ) . 'index.css';
 
 			wp_enqueue_style(
-				'wp-sockets-css',
+				'wp-sockets-css-' . Sockets::VERSION,
 				$css_url,
 				array( 'wp-components' ), // Depend on WordPress components styles.
 				$asset_file['version']

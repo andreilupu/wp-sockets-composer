@@ -53,6 +53,26 @@ function fx_sockets(): Sockets {
 }
 
 /**
+ * Run the callback while the copy under test knows only the given pages.
+ *
+ * @param string[] $slugs    Slugs of the pages to keep.
+ * @param callable $callback What to run.
+ */
+function fx_only_pages( array $slugs, callable $callback ): void {
+	$pages = new ReflectionProperty( Core::class, 'pages' );
+	if ( PHP_VERSION_ID < 80100 ) {
+		$pages->setAccessible( true );
+	}
+	$all = $pages->getValue( Core::instance() );
+	$pages->setValue( Core::instance(), array_intersect_key( $all, array_flip( $slugs ) ) );
+	try {
+		$callback();
+	} finally {
+		$pages->setValue( Core::instance(), $all );
+	}
+}
+
+/**
  * Delete every fixture option and its history, then act as an administrator.
  */
 function fx_reset(): void {

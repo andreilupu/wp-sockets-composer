@@ -12,7 +12,7 @@ use WPSockets\V0_2_0_alpha_1_dev\{Core, Sockets};
 $root   = dirname( __DIR__ );
 $api    = fx_sockets();
 $ns     = ( new ReflectionClass( $api ) )->getNamespaceName();
-$handle = 'wp-sockets-js';
+$handle = $api->script_handle();
 fx_reset();
 
 // The entry file.
@@ -59,5 +59,36 @@ $swap  = function ( $url ) use ( &$given ) {
 add_filter( 'wp_sockets_assets_url_fx-assets-a', $swap );
 check( 'the filter has the last word, and is given the page setting', 'https://f.example.test/index.js' === $src( 'fx-assets-a', array( 'assets_url' => 'https://a.example.test/assets/' ) ) && 'https://a.example.test/assets' === $given );
 remove_filter( 'wp_sockets_assets_url_fx-assets-a', $swap );
+
+// Handles are per version.
+wp_dequeue_script( $handle );
+wp_deregister_script( $handle );
+Core::instance()->enqueue_scripts( 'toplevel_page_fx-basic' );
+check( 'the script and style handles carry the version', 'wp-sockets-js-' . Sockets::VERSION === $handle && wp_script_is( $handle ) && wp_style_is( 'wp-sockets-css-' . Sockets::VERSION ) );
+check( 'the unversioned handles are not used', ! wp_script_is( 'wp-sockets-js', 'registered' ) && ! wp_style_is( 'wp-sockets-css', 'registered' ) );
+check( 'the start-up script is on that handle and still calls window.WPSockets', false !== strpos( implode( '', (array) wp_scripts()->get_data( $handle, 'after' ) ), 'window.WPSockets.createSocketsWpRoot( "fx_basic_settings"' ) );
+
+// One page's config can be filtered; the list of pages cannot.
+$text = function ( $id ) {
+	return array( 'id' => $id, 'type' => 'text', 'default' => strtoupper( $id ) );
+};
+$api->register_page( 'fx-filtered', array( 'page_title' => 'F', 'menu_title' => 'F', 'sockets' => array( $text( 'a' ) ) ) );
+$given = array();
+$add   = function ( ...$args ) use ( &$given, $text ) {
+	$given                 = $args;
+	$args[0]['sockets'][] = $text( 'b' );
+	return $args[0];
+};
+add_filter( 'wp_sockets_page_config_fx-filtered', $add, 10, 5 );
+check( 'wp_sockets_page_config_{slug} can add a field', array( 'a' => 'A', 'b' => 'B' ) === $api->get_settings( 'fx-filtered' ) && true === $api->validate_settings( 'fx-filtered', array( 'b' => 'x' ) ) );
+check( 'it is given the config and nothing else', 1 === count( $given ) && 'F' === $given[0]['page_title'] );
+remove_filter( 'wp_sockets_page_config_fx-filtered', $add, 10 );
+add_filter( 'wp_sockets_page_config_fx-filtered', '__return_null' );
+check( 'a callback that returns no array changes nothing', array( 'a' => 'A' ) === $api->get_settings( 'fx-filtered' ) );
+remove_filter( 'wp_sockets_page_config_fx-filtered', '__return_null' );
+add_filter( 'wp_sockets_pages', '__return_empty_array' );
+check( 'wp_sockets_pages is no longer applied', isset( Core::instance()->get_pages()['fx-basic'] ) );
+remove_filter( 'wp_sockets_pages', '__return_empty_array' );
+check( 'the API object has the seven methods of the design and no other', array() === array_diff( array( 'register_page', 'get_settings', 'get_setting', 'validate_settings', 'sanitize_settings', 'version', 'script_handle' ), get_class_methods( $api ) ) && 8 === count( get_class_methods( $api ) ) );
 
 finish();

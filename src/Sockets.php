@@ -197,4 +197,15 @@ final class Sockets {
 	public function version(): string {
 		return self::VERSION;
 	}
+
+	/**
+	 * The handle of this version's script, for a plugin that enqueues its own script after it.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return string
+	 */
+	public function script_handle(): string {
+		return 'wp-sockets-js-' . self::VERSION;
+	}
 }

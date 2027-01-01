@@ -54,9 +54,10 @@ check( 'a late page with its own store is reported once', 1 === $late( 'fx-own-l
 check( 'without abilities there is nothing to report', 0 === $late( 'fx-own-quiet', array( 'store' => 'x' ) ) && 0 === $late( 'fx-own-off', array( 'store' => 'x', 'abilities' => false ) ) );
 
 $init = function ( $slug ) {
-	wp_scripts()->remove( 'wp-sockets-js' );
+	$handle = fx_sockets()->script_handle();
+	wp_scripts()->remove( $handle );
 	Core::instance()->enqueue_scripts( 'toplevel_page_' . $slug );
-	return implode( "\n", (array) wp_scripts()->get_data( 'wp-sockets-js', 'after' ) );
+	return implode( "\n", (array) wp_scripts()->get_data( $handle, 'after' ) );
 };
 check( 'the script is told the store', false !== strpos( $init( 'fx-own' ), '"store":"my_table"' ) && false !== strpos( $init( 'fx-off' ), '"store":"option"' ) );
 
@@ -260,13 +261,13 @@ check( 'reading a page with its own store again adds no notice', 0 === $notices(
 
 // Pages that share an option id but not a store.
 $register = function ( $slugs ) {
-	$only = function ( $pages ) use ( $slugs ) {
-		return array_intersect_key( $pages, array_flip( $slugs ) );
-	};
-	add_filter( 'wp_sockets_pages', $only );
-	Core::instance()->register_settings();
-	Core::instance()->register_settings();
-	remove_filter( 'wp_sockets_pages', $only );
+	fx_only_pages(
+		$slugs,
+		function () {
+			Core::instance()->register_settings();
+			Core::instance()->register_settings();
+		}
+	);
 };
 $page( 'fx-mix-a', array( $text( 'a' ) ), array( 'id' => 'fx_mix' ) );
 $page( 'fx-mix-b', array( $text( 'b' ) ), array( 'id' => 'fx_mix', 'store' => 'x' ) );
