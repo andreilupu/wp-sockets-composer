@@ -116,8 +116,38 @@ class Core {
 			error_log( 'WP Sockets: Invalid page configuration for slug: ' . sanitize_key( $slug ) );
 			return;
 		}
+		unset( $this->refused[ $slug ] );
 		$this->pages[ $slug ] = $config;
+
+		// Once a copy has registered its settings, this page's option may be one of them.
+		if ( in_array( 'wp_sockets', array_column( get_registered_settings(), 'group' ), true ) ) {
+			$page = $this->get_pages()[ $slug ];
+			if ( 'option' === Fields::store( $page ) && $this->refuse_taken_option( Fields::option_name( (string) $slug, $page ), array( $slug ) ) ) {
+				return;
+			}
+		}
+
 		Abilities::report_late( (string) $slug, $config );
+	}
+
+	/**
+	 * Refuse pages whose option is a setting of another copy: neither copy knows the other's fields.
+	 *
+	 * @param string $option_name The option the pages store in.
+	 * @param array  $slugs       Slugs of the pages.
+	 * @return bool Whether they were refused.
+	 */
+	private function refuse_taken_option( string $option_name, array $slugs ): bool {
+		if ( isset( $this->registered_options[ $option_name ] ) || 'wp_sockets' !== ( get_registered_settings()[ $option_name ]['group'] ?? null ) ) {
+			return false;
+		}
+
+		foreach ( $slugs as $slug ) {
+			$this->refused[ $slug ] = true;
+			Fields::notice( sprintf( 'Page "%1$s" was refused: the option "%2$s" already belongs to a page of another version of WP Sockets.', $slug, $option_name ) );
+		}
+
+		return true;
 	}
 
 	/**
@@ -154,9 +184,7 @@ class Core {
 	}
 
 	/**
-	 * Register settings for the admin pages.
-	 *
-	 * A page whose option is a setting of another copy is refused: neither copy knows the other's fields.
+	 * Register settings for the admin pages, except those refused for their option.
 	 */
 	public function register_settings() {
 		$options = array();
@@ -180,11 +208,7 @@ class Core {
 
 		// Once per option: a second sanitizer would not know the fields of the other pages sharing it.
 		foreach ( $options as $option_name => $configs ) {
-			if ( ! isset( $this->registered_options[ $option_name ] ) && 'wp_sockets' === ( get_registered_settings()[ $option_name ]['group'] ?? null ) ) {
-				foreach ( array_keys( $configs ) as $page_slug ) {
-					$this->refused[ $page_slug ] = true;
-					Fields::notice( sprintf( 'Page "%1$s" was refused: the option "%2$s" already belongs to a page of another version of WP Sockets.', $page_slug, $option_name ) );
-				}
+			if ( $this->refuse_taken_option( (string) $option_name, array_keys( $configs ) ) ) {
 				continue;
 			}
 			$this->registered_options[ $option_name ] = true;

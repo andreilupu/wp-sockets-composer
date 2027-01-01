@@ -96,6 +96,27 @@ $core( $win )->register_settings();
 $core( $lose )->register_admin_pages();
 check( 'a copy never refuses its own pages when its hooks run again', $before + 1 === count( $GLOBALS['fx_log'] ) && array( $win->script_handle() ) === $enqueued( $win, 'fx-twin' ) && isset( $core( $win )->get_pages()[ 'fx-claim-' . $w ] ) );
 
+// A page registered after the settings is checked at once.
+$late = function ( $api, string $slug, string $option, array $more = array() ) use ( $core ) {
+	$before = count( $GLOBALS['fx_log'] );
+	$api->register_page( $slug, $more + array( 'id' => $option, 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => array( array( 'id' => 'a', 'type' => 'text', 'default' => 'late' ) ) ) );
+	return array( isset( $core( $api )->get_pages()[ $slug ] ), array_slice( $GLOBALS['fx_log'], $before ) );
+};
+list( $known, $said ) = $late( $lose, 'fx-late', 'fx_claim', array( 'abilities' => true ) );
+check( 'a late page with an option of the first copy is refused with one notice, naming the page and the option', ! $known && 1 === count( $said ) && false !== strpos( $said[0], '"fx-late"' ) && false !== strpos( $said[0], '"fx_claim"' ) );
+check( 'and no ability of it can run', is_wp_error( call_user_func( array( $ns( $lose ) . '\\Abilities', 'can' ), 'fx-late' ) ) && ! wp_has_ability( 'fx-claim/update-settings' ) );
+check( 'registered again with a free option it is a page again', array( true, array() ) === $late( $lose, 'fx-late', 'fx_late_free' ) && array( 'a' => 'late' ) === $lose->get_settings( 'fx-late' ) );
+list( $known, $said ) = $late( $lose, 'fx-late', 'fx_twin_' . $w );
+check( 'and with another taken option it is refused again, with a new notice', ! $known && 1 === count( $said ) && false !== strpos( $said[0], '"fx_twin_' . $w . '"' ) );
+check( 'a late page on an option of its own copy is not refused', array( true, array() ) === $late( $win, 'fx-late-own', 'fx_claim' ) );
+check( 'nor is one with a store of its own', array( true, array() ) === $late( $lose, 'fx-late-store', 'fx_claim', array( 'store' => 'custom' ) ) );
+$move = function ( $config ) {
+	return array( 'id' => 'fx_claim' ) + $config;
+};
+add_filter( 'wp_sockets_page_config_fx-late-moved', $move );
+check( 'the option that counts is the one the page config filter gives', false === $late( $lose, 'fx-late-moved', 'fx_late_free' )[0] );
+remove_filter( 'wp_sockets_page_config_fx-late-moved', $move );
+
 check( 'no warning was logged', array() === preg_grep( '/^PHP: /', $GLOBALS['fx_log'] ) );
 
 finish();
