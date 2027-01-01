@@ -6,10 +6,9 @@
  */
 
 require __DIR__ . '/lib.php';
-use WPSockets\V0_2_0_alpha_1_dev\Core;
 use WPSockets\V0_2_0_alpha_1_dev\Fields;
 use WPSockets\V0_2_0_alpha_1_dev\Values;
-$pages = Core::instance()->get_pages();
+$pages = fx_core()->get_pages();
 $f     = Fields::from_page( $pages['fx-basic'] );
 check( 'cast checkbox strings', true === Values::cast( $f['enabled'], '1' ) && true === Values::cast( $f['enabled'], 'on' ) && false === Values::cast( $f['enabled'], '0' ) && false === Values::cast( $f['enabled'], '' ) );
 check( 'cast number string', 5 === Values::cast( $f['count'], '5' ) && 2.5 === Values::cast( $f['count'], '2.5' ) );

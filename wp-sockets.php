@@ -1,6 +1,6 @@
 <?php
 /**
- * Entry file: returns the API object of this copy of WP Sockets.
+ * Entry file: returns the API object of the plugin whose file requires it.
  *
  * Load it with `require`, never `require_once`, which returns the object only the first time.
  *
@@ -27,4 +27,6 @@ if ( ! class_exists( Sockets::class, false ) ) {
 	);
 }
 
-return Sockets::instance();
+// The calling file says which plugin is asking.
+// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace
+return Plugins::api( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 1 )[0]['file'] ?? '', __DIR__ );

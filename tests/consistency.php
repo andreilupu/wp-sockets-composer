@@ -15,7 +15,7 @@ $ns      = 'WPSockets\\V' . preg_replace( '/[^A-Za-z0-9]/', '_', $version );
 $named   = '/^namespace ' . preg_quote( $ns, '/' ) . ';$/m';
 
 check( 'the version has the accepted form', 1 === preg_match( '/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(alpha|beta|rc)\.(0|[1-9]\d*))?(-dev)?$/D', $version ) );
-check( 'the API class is in the namespace of its version', $ns . '\\Sockets' === Sockets::class && $version === Sockets::instance()->version() );
+check( 'the API class is in the namespace of its version', $ns . '\\Sockets' === Sockets::class && $version === fx_sockets()->version() );
 
 // Every PHP file of src/, whatever its depth. A file in a subfolder declares the namespace of its folder.
 $sources = array();

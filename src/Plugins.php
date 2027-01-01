@@ -1,6 +1,6 @@
 <?php
 /**
- * Which plugin a file belongs to.
+ * Which plugin a file belongs to, and the API object of each plugin.
  *
  * @package WPSockets
  */
@@ -16,6 +16,28 @@ namespace WPSockets\V0_2_0_alpha_1_dev;
  * @internal
  */
 class Plugins {
+
+	/**
+	 * API objects, by owner.
+	 *
+	 * @var Sockets[]
+	 */
+	private static $apis = array();
+
+	/**
+	 * The API object of the plugin a file belongs to, made on first use.
+	 *
+	 * @param string $file    Calling file, as PHP reports it.
+	 * @param string $package Folder of the package copy, the owner when there is no calling file.
+	 * @return Sockets
+	 */
+	public static function api( string $file, string $package ): Sockets {
+		$owner = self::owner_of( $file, $package );
+		if ( ! isset( self::$apis[ $owner ] ) ) {
+			self::$apis[ $owner ] = new Sockets( new Core() );
+		}
+		return self::$apis[ $owner ];
+	}
 
 	/**
 	 * The plugin, must-use plugin or theme a file belongs to.

@@ -7,7 +7,7 @@
 
 require __DIR__ . '/lib.php';
 
-use WPSockets\V0_2_0_alpha_1_dev\{Abilities, Core};
+use WPSockets\V0_2_0_alpha_1_dev\Abilities;
 
 // Everything the package reports while abilities register, on the first use below.
 $reported = array();
@@ -58,7 +58,7 @@ $page( 'fx-empty', array(), array( $text( 'a' ) ) );
 $page( 'fx-hint', true, array( array( 'id' => 'token', 'type' => 'fx_token', 'secret' => true, 'schema' => array( 'type' => 'object', 'default' => array( 'k' => 'HIDDEN-OBJ' ), 'properties' => array( 'k' => array( 'type' => 'string', 'default' => 'HIDDEN-PROP' ), 'default' => array( 'type' => 'string' ) ), 'allOf' => array( array( 'default' => 'HIDDEN-ALLOF' ) ), 'not' => array( 'default' => 'HIDDEN-NOT' ), 'definitions' => array( 'x' => array( 'type' => 'array', 'items' => array( array( 'default' => 'HIDDEN-ITEM' ) ) ) ) ) ), array( 'id' => 'tier', 'type' => 'select', 'choices' => array( 'a', 'b' ), 'default' => 'HIDDEN-TIER', 'secret' => true ), array( 'id' => 'pin', 'type' => 'text', 'maxLength' => 3, 'default' => 'HIDDEN-PIN', 'secret' => true ), array( 'id' => 'safe', 'type' => 'repeater', 'children' => array( array( 'id' => 'code', 'type' => 'text', 'maxLength' => 3, 'default' => 'HIDDEN-CODE' ), $text( 'pw' ) + array( 'secret' => true ) ) ), array( 'id' => 'open', 'type' => 'select', 'choices' => array( 'a', 'b' ), 'default' => 'SHOWN' ) ) );
 
 fx_reset();
-$pages = Core::instance()->get_pages();
+$pages = fx_core()->get_pages();
 fx_seed( 'fx_basic_settings', array( 'title' => 'T', 'enabled' => '1', 'license_key' => 'LK', 'api_key' => 'SECRET', 'wipe' => true ) );
 $all = array_map( function ( $a ) { return $a->get_name(); }, array_values( wp_get_abilities() ) );
 check( 'five abilities for fx-basic', 5 === count( preg_grep( '#^fx-basic-settings/#', $all ) ) );
@@ -174,7 +174,7 @@ check( 'an excluded dataform hides its fields', array( 'open' ) === array_keys( 
 fx_reset();
 
 add_filter( 'wp_sockets_abilities_enabled', '__return_false' );
-$off = Abilities::can( 'fx-basic' );
+$off = Abilities::can( fx_core(), 'fx-basic' );
 check( 'filter switches a page off', is_wp_error( $off ) && 'wp_sockets_abilities_disabled' === $off->get_error_code() );
 remove_filter( 'wp_sockets_abilities_enabled', '__return_false' );
 
@@ -182,7 +182,7 @@ fx_sockets()->register_page( 'fx-late', array( 'page_title' => 'Late', 'menu_tit
 check( 'a page registered too late is reported', 1 === count( preg_grep( '/fx-late/', $reported ) ) && ! wp_has_ability( 'fx-late/get-settings' ) );
 
 fx_user( 'editor' );
-check( 'editor refused', false === Abilities::can( 'fx-basic' ) && is_wp_error( $get->execute( array() ) ) );
+check( 'editor refused', false === Abilities::can( fx_core(), 'fx-basic' ) && is_wp_error( $get->execute( array() ) ) );
 update_option( 'fx_legacy_enabled', '1' );
-check( 'page capability alone is not enough', false === Abilities::can( 'fx-legacy' ) );
+check( 'page capability alone is not enough', false === Abilities::can( fx_core(), 'fx-legacy' ) );
 finish();

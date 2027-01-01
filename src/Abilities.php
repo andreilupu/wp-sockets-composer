@@ -35,11 +35,24 @@ class Abilities {
 	private static $registered = false;
 
 	/**
-	 * Hook registration, on WordPress versions that have the Abilities API.
+	 * Page registries, in the order in which the plugins first registered a page.
+	 *
+	 * @var Core[]
 	 */
-	public static function init(): void {
+	private static $registries = array();
+
+	/**
+	 * Hook registration, on WordPress versions that have the Abilities API.
+	 *
+	 * @param Core $core Registry whose pages may have abilities.
+	 */
+	public static function init( Core $core ): void {
 		if ( ! function_exists( 'wp_register_ability' ) ) {
 			return;
+		}
+
+		if ( ! in_array( $core, self::$registries, true ) ) {
+			self::$registries[] = $core;
 		}
 
 		add_action( 'wp_abilities_api_categories_init', array( self::class, 'register_categories' ) );
@@ -147,21 +160,23 @@ class Abilities {
 	 * Hooked on wp_abilities_api_categories_init.
 	 */
 	public static function register_categories(): void {
-		foreach ( Core::instance()->get_pages() as $slug => $config ) {
-			$options = self::options( $slug, $config );
+		foreach ( self::$registries as $core ) {
+			foreach ( $core->get_pages() as $slug => $config ) {
+				$options = self::options( $slug, $config );
 
-			// The first page of a namespace names the category.
-			if ( ! $options['enabled'] || '' === $options['namespace'] || ! $options['only'] || wp_has_ability_category( $options['namespace'] ) ) {
-				continue;
+				// The first page of a namespace names the category.
+				if ( ! $options['enabled'] || '' === $options['namespace'] || ! $options['only'] || wp_has_ability_category( $options['namespace'] ) ) {
+					continue;
+				}
+
+				wp_register_ability_category(
+					$options['namespace'],
+					array(
+						'label'       => (string) $config['page_title'],
+						'description' => sprintf( 'Settings of %s.', $config['page_title'] ),
+					)
+				);
 			}
-
-			wp_register_ability_category(
-				$options['namespace'],
-				array(
-					'label'       => (string) $config['page_title'],
-					'description' => sprintf( 'Settings of %s.', $config['page_title'] ),
-				)
-			);
 		}
 	}
 
@@ -172,10 +187,12 @@ class Abilities {
 	public static function register(): void {
 		self::$registered = true;
 
-		foreach ( Core::instance()->get_pages() as $slug => $config ) {
-			$slug = (string) $slug;
-			if ( ! self::report_store( $slug, $config ) && self::options( $slug, $config )['enabled'] ) {
-				self::register_page( $slug, $config );
+		foreach ( self::$registries as $core ) {
+			foreach ( $core->get_pages() as $slug => $config ) {
+				$slug = (string) $slug;
+				if ( ! self::report_store( $slug, $config ) && self::options( $slug, $config )['enabled'] ) {
+					self::register_page( $core, $slug, $config );
+				}
 			}
 		}
 	}
@@ -183,11 +200,12 @@ class Abilities {
 	/**
 	 * Permission check shared by a page's abilities.
 	 *
+	 * @param Core   $core Registry of the page.
 	 * @param string $slug Page slug.
 	 * @return bool|\WP_Error An error if the page's abilities are switched off.
 	 */
-	public static function can( string $slug ) {
-		$config = Core::instance()->get_pages()[ $slug ] ?? null;
+	public static function can( Core $core, string $slug ) {
+		$config = $core->get_pages()[ $slug ] ?? null;
 
 		if ( null === $config || ! self::options( $slug, $config )['enabled'] ) {
 			return new \WP_Error(
@@ -204,11 +222,12 @@ class Abilities {
 	/**
 	 * Current value of every field that may be read, in schema form.
 	 *
+	 * @param Core   $core Registry of the page.
 	 * @param string $slug Page slug.
 	 * @return array Field id to value.
 	 */
-	public static function read_values( string $slug ): array {
-		$config = Core::instance()->get_pages()[ $slug ] ?? array();
+	public static function read_values( Core $core, string $slug ): array {
+		$config = $core->get_pages()[ $slug ] ?? array();
 		$fields = self::readable( Fields::visible( $config, Fields::from_page( $config ) ) );
 		$stored = get_option( Fields::option_name( $slug, $config ) );
 		$stored = is_array( $stored ) ? $stored : array();
@@ -224,11 +243,12 @@ class Abilities {
 	/**
 	 * The describe ability: what the page's settings are.
 	 *
+	 * @param Core   $core Registry of the page.
 	 * @param string $slug Page slug.
 	 * @return array
 	 */
-	public static function describe( string $slug ): array {
-		$config = Core::instance()->get_pages()[ $slug ] ?? array();
+	public static function describe( Core $core, string $slug ): array {
+		$config = $core->get_pages()[ $slug ] ?? array();
 		$fields = Fields::visible( $config, Fields::from_page( $config ) );
 		$stored = get_option( Fields::option_name( $slug, $config ) );
 		$stored = is_array( $stored ) ? $stored : array();
@@ -292,12 +312,13 @@ class Abilities {
 	/**
 	 * The get ability: current values.
 	 *
+	 * @param Core   $core  Registry of the page.
 	 * @param string $slug  Page slug.
 	 * @param array  $input Ability input: optionally `fields`, a list of ids.
 	 * @return array|\WP_Error
 	 */
-	public static function get( string $slug, array $input ) {
-		$values = self::read_values( $slug );
+	public static function get( Core $core, string $slug, array $input ) {
+		$values = self::read_values( $core, $slug );
 
 		if ( ! isset( $input['fields'] ) ) {
 			return array( 'values' => $values );
@@ -307,7 +328,7 @@ class Abilities {
 		$missing   = array_keys( array_diff_key( $requested, $values ) );
 
 		if ( $missing ) {
-			$config  = Core::instance()->get_pages()[ $slug ] ?? array();
+			$config  = $core->get_pages()[ $slug ] ?? array();
 			$fields  = Fields::from_page( $config );
 			$visible = Fields::visible( $config, $fields );
 
@@ -325,22 +346,24 @@ class Abilities {
 	/**
 	 * The update ability: change the named fields.
 	 *
+	 * @param Core   $core  Registry of the page.
 	 * @param string $slug  Page slug.
 	 * @param array  $input Ability input: `values`, field id to new value.
 	 * @return array|\WP_Error
 	 */
-	public static function update( string $slug, array $input ) {
-		return self::apply( $slug, (array) ( $input['values'] ?? array() ), 'update' );
+	public static function update( Core $core, string $slug, array $input ) {
+		return self::apply( $core, $slug, (array) ( $input['values'] ?? array() ), 'update' );
 	}
 
 	/**
 	 * The undo ability: put back the values from before the page's newest change. All or nothing.
 	 *
+	 * @param Core   $core Registry of the page.
 	 * @param string $slug Page slug.
 	 * @return array|\WP_Error Keys: values, restored (ids), not_restored (ids of fields left as they are).
 	 */
-	public static function undo( string $slug ) {
-		$config = Core::instance()->get_pages()[ $slug ] ?? array();
+	public static function undo( Core $core, string $slug ) {
+		$config = $core->get_pages()[ $slug ] ?? array();
 		$option = Fields::option_name( $slug, $config );
 		$entry  = History::latest( $option, $slug );
 
@@ -348,7 +371,7 @@ class Abilities {
 			return new \WP_Error( 'wp_sockets_nothing_to_undo', 'There is no change to undo.', array( 'status' => 409 ) );
 		}
 
-		$current = self::read_values( $slug );
+		$current = self::read_values( $core, $slug );
 		$before  = array();
 		$raw     = array();
 		// A secret's old value was never recorded.
@@ -383,7 +406,7 @@ class Abilities {
 		}
 
 		if ( $before ) {
-			$result = self::write( $slug, $before, $raw );
+			$result = self::write( $core, $slug, $before, $raw );
 			if ( is_wp_error( $result ) ) {
 				return $result;
 			}
@@ -416,7 +439,7 @@ class Abilities {
 		History::pop( $option, $slug );
 
 		return array(
-			'values'       => self::read_values( $slug ),
+			'values'       => self::read_values( $core, $slug ),
 			'restored'     => array_map( 'strval', array_keys( $before ) ),
 			'not_restored' => $not_restored,
 		);
@@ -426,19 +449,20 @@ class Abilities {
 	 * The reset ability: put fields back to their defaults. Without `fields`, secrets are
 	 * left alone: they cannot be put back.
 	 *
+	 * @param Core   $core  Registry of the page.
 	 * @param string $slug  Page slug.
 	 * @param array  $input Ability input: optionally `fields`, a list of ids.
 	 * @return array|\WP_Error
 	 */
-	public static function reset( string $slug, array $input ) {
-		$config  = Core::instance()->get_pages()[ $slug ] ?? array();
+	public static function reset( Core $core, string $slug, array $input ) {
+		$config  = $core->get_pages()[ $slug ] ?? array();
 		$fields  = Fields::from_page( $config );
 		$visible = Fields::visible( $config, $fields );
 		$stored  = get_option( Fields::option_name( $slug, $config ) );
 		$stored  = is_array( $stored ) ? $stored : array();
 
 		$defaults = Values::defaults( $visible );
-		$current  = self::read_values( $slug );
+		$current  = self::read_values( $core, $slug );
 		$target   = array();
 		foreach ( (array) ( $input['fields'] ?? array_keys( $current ) ) as $id ) {
 			if ( ! isset( $visible[ $id ] ) ) {
@@ -452,19 +476,20 @@ class Abilities {
 			}
 		}
 
-		return self::apply( $slug, $target, 'reset' );
+		return self::apply( $core, $slug, $target, 'reset' );
 	}
 
 	/**
 	 * Write new values and record the change. All or nothing.
 	 *
+	 * @param Core   $core       Registry of the page.
 	 * @param string $slug       Page slug.
 	 * @param array  $new_values Field id to value in schema form.
 	 * @param string $ability    What is recorded in history: update or reset.
 	 * @return array|\WP_Error Keys: values (every readable field), previous (changed readable fields), changed (ids).
 	 */
-	public static function apply( string $slug, array $new_values, string $ability ) {
-		$result = self::write( $slug, $new_values );
+	public static function apply( Core $core, string $slug, array $new_values, string $ability ) {
+		$result = self::write( $core, $slug, $new_values );
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
@@ -500,7 +525,7 @@ class Abilities {
 
 		if ( $changed ) {
 			History::push(
-				Fields::option_name( $slug, Core::instance()->get_pages()[ $slug ] ?? array() ),
+				Fields::option_name( $slug, $core->get_pages()[ $slug ] ?? array() ),
 				array(
 					'time'    => time(),
 					'user'    => get_current_user_id(),
@@ -527,6 +552,7 @@ class Abilities {
 	 * would only remove what abilities do not return, the keys in its rows that no child declares.
 	 * Every other value is written, whatever the stored one reads as.
 	 *
+	 * @param Core   $core       Registry of the page.
 	 * @param string $slug       Page slug.
 	 * @param array  $new_values Field id to value in schema form.
 	 * @param array  $raw        Field id to the exact value to store in place of the checked one. Undo only.
@@ -534,13 +560,13 @@ class Abilities {
 	 *                         option before and after), before and values (every readable field, likewise),
 	 *                         fields (the definitions of the fields that may be written).
 	 */
-	private static function write( string $slug, array $new_values, array $raw = array() ) {
-		$config  = Core::instance()->get_pages()[ $slug ] ?? array();
+	private static function write( Core $core, string $slug, array $new_values, array $raw = array() ) {
+		$config  = $core->get_pages()[ $slug ] ?? array();
 		$fields  = Fields::from_page( $config );
 		$visible = Fields::visible( $config, $fields );
 		$option  = Fields::option_name( $slug, $config );
 
-		$before = self::read_values( $slug );
+		$before = self::read_values( $core, $slug );
 		$stored = get_option( $option );
 		$stored = is_array( $stored ) ? $stored : array();
 
@@ -578,7 +604,7 @@ class Abilities {
 			'stored'   => $stored,
 			'written'  => is_array( $written ) ? $written : array(),
 			'before'   => $before,
-			'values'   => self::read_values( $slug ),
+			'values'   => self::read_values( $core, $slug ),
 			'fields'   => $visible,
 		);
 	}
@@ -676,10 +702,11 @@ class Abilities {
 	/**
 	 * Register one page's abilities, all of them or none.
 	 *
+	 * @param Core   $core   Registry of the page.
 	 * @param string $slug   Page slug.
 	 * @param array  $config Page config.
 	 */
-	private static function register_page( string $slug, array $config ): void {
+	private static function register_page( Core $core, string $slug, array $config ): void {
 		$options = self::options( $slug, $config );
 		$only    = is_array( $config['abilities'] ) ? (array) ( $config['abilities']['only'] ?? array() ) : array();
 		$unknown = array_diff( $only, array_keys( self::SUFFIXES ) );
@@ -721,7 +748,7 @@ class Abilities {
 			Fields::notice( sprintf( 'Page "%s": custom fields without a "schema" are left out of abilities: %s.', $slug, implode( ', ', $untyped ) ) );
 		}
 
-		$definitions = self::definitions( $slug, (string) $config['page_title'], Fields::visible( $config, $fields ) );
+		$definitions = self::definitions( $core, $slug, (string) $config['page_title'], Fields::visible( $config, $fields ) );
 
 		foreach ( $names as $key => $name ) {
 			$definition = $definitions[ $key ];
@@ -736,8 +763,8 @@ class Abilities {
 					'input_schema'        => $definition['input_schema'],
 					'output_schema'       => $definition['output_schema'],
 					'execute_callback'    => $definition['execute_callback'],
-					'permission_callback' => function () use ( $slug ) {
-						return self::can( $slug );
+					'permission_callback' => function () use ( $core, $slug ) {
+						return self::can( $core, $slug );
 					},
 					'meta'                => array(
 						'show_in_rest'    => true,
@@ -759,12 +786,13 @@ class Abilities {
 	/**
 	 * What differs between the five abilities of a page.
 	 *
+	 * @param Core   $core    Registry of the page.
 	 * @param string $slug    Page slug.
 	 * @param string $title   Page title.
 	 * @param array  $visible Definitions abilities may see.
 	 * @return array Ability key to label, description, schemas and callback.
 	 */
-	private static function definitions( string $slug, string $title, array $visible ): array {
+	private static function definitions( Core $core, string $slug, string $title, array $visible ): array {
 		$writable = array();
 		foreach ( $visible as $id => $field ) {
 			$writable[ $id ] = self::value_schema( $field, false );
@@ -822,8 +850,8 @@ class Abilities {
 						),
 					)
 				),
-				'execute_callback' => function () use ( $slug ) {
-					return self::describe( $slug );
+				'execute_callback' => function () use ( $core, $slug ) {
+					return self::describe( $core, $slug );
 				},
 			),
 			'get'      => array(
@@ -831,8 +859,8 @@ class Abilities {
 				'description'      => sprintf( 'Returns the current settings of %s. Secret values are never returned. Changes nothing.', $title ),
 				'input_schema'     => $by_fields( 'Field ids. Leave out for all fields.' ),
 				'output_schema'    => self::object_schema( array( 'values' => $values ) ),
-				'execute_callback' => function ( $input ) use ( $slug ) {
-					return self::get( $slug, (array) $input );
+				'execute_callback' => function ( $input ) use ( $core, $slug ) {
+					return self::get( $core, $slug, (array) $input );
 				},
 			),
 			'update'   => array(
@@ -854,8 +882,8 @@ class Abilities {
 					array( 'required' => array( 'values' ) )
 				),
 				'output_schema'    => $changes,
-				'execute_callback' => function ( $input ) use ( $slug ) {
-					return self::update( $slug, (array) $input );
+				'execute_callback' => function ( $input ) use ( $core, $slug ) {
+					return self::update( $core, $slug, (array) $input );
 				},
 			),
 			'undo'     => array(
@@ -869,8 +897,8 @@ class Abilities {
 						'not_restored' => array_merge( $ids, array( 'description' => 'Changed fields left as they are: secrets, and fields abilities may no longer write.' ) ),
 					)
 				),
-				'execute_callback' => function () use ( $slug ) {
-					return self::undo( $slug );
+				'execute_callback' => function () use ( $core, $slug ) {
+					return self::undo( $core, $slug );
 				},
 			),
 			'reset'    => array(
@@ -878,8 +906,8 @@ class Abilities {
 				'description'      => sprintf( 'Overwrites settings of %s with their defaults: the named fields, or every field that is not secret if none are named. A secret that is reset cannot be put back.', $title ),
 				'input_schema'     => $by_fields( 'Field ids. Leave out for all fields that are not secret.' ),
 				'output_schema'    => $changes,
-				'execute_callback' => function ( $input ) use ( $slug ) {
-					return self::reset( $slug, (array) $input );
+				'execute_callback' => function ( $input ) use ( $core, $slug ) {
+					return self::reset( $core, $slug, (array) $input );
 				},
 			),
 		);

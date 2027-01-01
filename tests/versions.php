@@ -20,9 +20,7 @@ $first = $GLOBALS['fx_other_first'];
 $ns    = function ( $api ) {
 	return ( new ReflectionClass( $api ) )->getNamespaceName();
 };
-$core  = function ( $api ) use ( $ns ) {
-	return call_user_func( array( $ns( $api ) . '\\Core', 'instance' ) );
-};
+$core  = 'fx_core';
 fx_reset();
 delete_option( 'fx_other' );
 
@@ -102,7 +100,7 @@ delete_option( 'fx_fmt' );
 // The same version from another folder.
 $classes = get_declared_classes();
 $loaders = count( spl_autoload_functions() );
-$same    = require __DIR__ . '/.copies/same/wp-sockets.php';
+$same    = fx_require_from( __DIR__ . '/fixture/main/again.php', __DIR__ . '/.copies/same/wp-sockets.php' );
 check( 'the same version from another folder gives the same object and declares nothing', $same === $main && get_declared_classes() === $classes && count( spl_autoload_functions() ) === $loaders );
 
 delete_option( 'fx_claim' );
@@ -154,7 +152,7 @@ $late = function ( $api, string $slug, string $option, array $more = array() ) u
 };
 list( $known, $said ) = $late( $lose, 'fx-late', 'fx_claim', array( 'abilities' => true ) );
 check( 'a late page with an option of the first copy is refused with one notice, naming the page and the option', ! $known && 1 === count( $said ) && false !== strpos( $said[0], '"fx-late"' ) && false !== strpos( $said[0], '"fx_claim"' ) );
-check( 'and no ability of it can run', is_wp_error( call_user_func( array( $ns( $lose ) . '\\Abilities', 'can' ), 'fx-late' ) ) && ! wp_has_ability( 'fx-claim/update-settings' ) );
+check( 'and no ability of it can run', is_wp_error( call_user_func( array( $ns( $lose ) . '\\Abilities', 'can' ), $core( $lose ), 'fx-late' ) ) && ! wp_has_ability( 'fx-claim/update-settings' ) );
 check( 'registered again with a free option it is a page again', array( true, array() ) === $late( $lose, 'fx-late', 'fx_late_free' ) && array( 'a' => 'late' ) === $lose->get_settings( 'fx-late' ) );
 list( $known, $said ) = $late( $lose, 'fx-late', 'fx_twin_' . $w );
 check( 'and with another taken option it is refused again, with a new notice', ! $known && 1 === count( $said ) && false !== strpos( $said[0], '"fx_twin_' . $w . '"' ) );

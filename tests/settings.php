@@ -6,7 +6,6 @@
  */
 
 require __DIR__ . '/lib.php';
-use WPSockets\V0_2_0_alpha_1_dev\Core;
 use WPSockets\V0_2_0_alpha_1_dev\Settings;
 fx_reset();
 function fx_save( $option, $value ) {
@@ -303,7 +302,7 @@ $share = array(
 	'fx-shared-b' => array( $field( 'b' ), $field( 'both', 'number' ) ),
 );
 foreach ( $share as $slug => $sockets ) {
-	Core::instance()->register_socket(
+	fx_core()->register_socket(
 		$slug,
 		array(
 			'id'         => 'fx_shared',
@@ -317,7 +316,7 @@ delete_option( 'fx_shared' );
 fx_only_pages(
 	array_keys( $share ),
 	function () {
-		Core::instance()->register_settings();
+		fx_core()->register_settings();
 	}
 );
 

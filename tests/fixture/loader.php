@@ -1,7 +1,7 @@
 <?php
 /**
- * Must-use plugin that loads the package, a second version of it, and the fixture pages in the
- * wp-env site.
+ * Must-use plugin that loads the fixture plugins in the wp-env site: one ships the package, the
+ * other a second version of it. Each has a folder of its own.
  *
  * The second version is made by `php tests/make-copies.php`. It loads after the package, or before
  * it when `wp eval-file` gets the extra argument `other-first`. With `early-abilities` the abilities
@@ -39,20 +39,7 @@ if ( $GLOBALS['fx_early'] ) {
 	add_action( 'init', 'wp_get_abilities', 50, 0 );
 }
 
-$fx_load = array(
-	'main'  => function () {
-		$GLOBALS['fx_main'] = require WP_CONTENT_DIR . '/wp-sockets-pkg/wp-sockets.php';
-		require_once WP_CONTENT_DIR . '/wp-sockets-pkg/tests/fixture/pages.php';
-	},
-	'other' => function () {
-		$entry = WP_CONTENT_DIR . '/wp-sockets-pkg/tests/.copies/other/wp-sockets.php';
-		if ( is_file( $entry ) ) {
-			$GLOBALS['fx_other'] = require $entry;
-			require_once WP_CONTENT_DIR . '/wp-sockets-pkg/tests/fixture/other-pages.php';
-		}
-	},
-);
-foreach ( $GLOBALS['fx_other_first'] ? array( 'other', 'main' ) : array( 'main', 'other' ) as $fx_copy ) {
-	$fx_load[ $fx_copy ]();
+foreach ( $GLOBALS['fx_other_first'] ? array( 'other', 'main' ) : array( 'main', 'other' ) as $fx_plugin ) {
+	require WP_CONTENT_DIR . '/wp-sockets-pkg/tests/fixture/' . $fx_plugin . '/plugin.php';
 }
-unset( $fx_load, $fx_copy );
+unset( $fx_plugin );

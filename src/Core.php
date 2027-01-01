@@ -11,7 +11,7 @@ namespace WPSockets\V0_2_0_alpha_1_dev;
 /**
  * Class Core
  *
- * Main entry point for the WP Sockets library.
+ * The page registry of one plugin.
  * Handles initialization, asset enqueueing, and page registration.
  *
  * @since 1.0.0
@@ -19,11 +19,11 @@ namespace WPSockets\V0_2_0_alpha_1_dev;
 class Core {
 
 	/**
-	 * The single instance of the class.
+	 * The handle of this version's script, the same for every plugin.
 	 *
-	 * @var Core
+	 * @var string
 	 */
-	protected static $instance = null;
+	const SCRIPT_HANDLE = 'wp-sockets-js-' . Sockets::VERSION;
 
 	/**
 	 * Registered pages.
@@ -33,53 +33,39 @@ class Core {
 	protected $pages = array();
 
 	/**
-	 * Whether a page config filter of this copy is running now.
+	 * Whether a page config filter of this plugin is running now.
 	 *
 	 * @var bool
 	 */
 	private $filtering = false;
 
 	/**
-	 * Options this copy registered as settings, as keys.
+	 * Options this plugin registered as settings, as keys.
 	 *
 	 * @var array
 	 */
 	private $registered_options = array();
 
 	/**
-	 * Slugs of the pages refused because another copy has their option, as keys.
+	 * Slugs of the pages refused because another plugin has their option, as keys.
 	 *
 	 * @var array
 	 */
 	private $refused = array();
 
 	/**
-	 * Slugs this copy added a menu page for, as keys.
+	 * Slugs this plugin added a menu page for, as keys.
 	 *
 	 * @var array
 	 */
 	private $screens = array();
 
 	/**
-	 * Slugs of the pages without a screen, because they would save into another copy's option, as keys.
+	 * Slugs of the pages without a screen, because they would save into another plugin's option, as keys.
 	 *
 	 * @var array
 	 */
 	private $screenless = array();
-
-	/**
-	 * Main Core Instance.
-	 *
-	 * Ensures only one instance of Core is loaded or can be loaded.
-	 *
-	 * @return Core - Main instance.
-	 */
-	public static function instance() {
-		if ( is_null( self::$instance ) ) {
-			self::$instance = new self();
-		}
-		return self::$instance;
-	}
 
 	/**
 	 * Initialize the library.
@@ -93,7 +79,7 @@ class Core {
 		// Saves are sanitized only while the settings endpoint handles them.
 		add_filter( 'rest_request_before_callbacks', array( Settings::class, 'open_request' ), 10, 3 );
 		add_filter( 'rest_request_after_callbacks', array( Settings::class, 'close_request' ), 10, 3 );
-		Abilities::init();
+		Abilities::init( $this );
 	}
 
 	/**
@@ -117,7 +103,7 @@ class Core {
 		unset( $this->refused[ $slug ], $this->screenless[ $slug ] );
 		$this->pages[ $slug ] = $config;
 
-		// Once a copy has registered its settings, this page's option may be one of them.
+		// Once a plugin has registered its settings, this page's option may be one of them.
 		if ( in_array( 'wp_sockets', array_column( get_registered_settings(), 'group' ), true ) ) {
 			$page = $this->get_pages()[ $slug ];
 			if ( 'option' === Fields::store( $page ) && $this->refuse_taken_option( Fields::option_name( (string) $slug, $page ), array( $slug ) ) ) {
@@ -130,7 +116,7 @@ class Core {
 	}
 
 	/**
-	 * Refuse pages whose option is a setting of another copy: neither copy knows the other's fields.
+	 * Refuse pages whose option is a setting of another plugin: neither plugin knows the other's fields.
 	 *
 	 * @param string $option_name The option the pages store in.
 	 * @param array  $slugs       Slugs of the pages.
@@ -150,7 +136,7 @@ class Core {
 	}
 
 	/**
-	 * Give a page with a store of its own no screen if its option id is a setting of another copy.
+	 * Give a page with a store of its own no screen if its option id is a setting of another plugin.
 	 *
 	 * The bundled script saves under the option id whatever the store.
 	 *
@@ -168,7 +154,7 @@ class Core {
 	}
 
 	/**
-	 * Whether an option is a setting that another copy registered.
+	 * Whether an option is a setting that another plugin registered.
 	 *
 	 * @param string $option_name Option name.
 	 * @return bool
@@ -197,7 +183,7 @@ class Core {
 				/**
 				 * Filter the config of one page, each time the pages are read.
 				 *
-				 * Inside a callback of this filter every page of this copy is read unfiltered.
+				 * Inside a callback of this filter every page of this plugin is read unfiltered.
 				 *
 				 * @param array $config The page's config. A return that is not an array is ignored.
 				 */
@@ -263,7 +249,7 @@ class Core {
 			);
 		}
 
-		// Only now are this copy's own options known.
+		// Only now are this plugin's own options known.
 		foreach ( $pages as $page_slug => $config ) {
 			$this->close_unsafe_screen( (string) $page_slug, $config );
 		}
@@ -273,13 +259,13 @@ class Core {
 	 * Register admin pages based on the configuration.
 	 *
 	 * A page whose slug is an admin page already gets no screen, nor does one that would save into
-	 * another copy's option. The rest of such a page stays.
+	 * another plugin's option. The rest of such a page stays.
 	 */
 	public function register_admin_pages() {
 		$pages = $this->get_pages();
 
 		foreach ( $pages as $page_slug => $config ) {
-			// Again: a copy that came later may have registered the option since.
+			// Again: a plugin that came later may have registered the option since.
 			$this->close_unsafe_screen( (string) $page_slug, $config );
 			if ( isset( $this->screenless[ $page_slug ] ) ) {
 				continue;
@@ -306,7 +292,7 @@ class Core {
 	}
 
 	/**
-	 * Enqueue the necessary scripts and styles, on a screen this copy built.
+	 * Enqueue the necessary scripts and styles, on a screen this plugin built.
 	 *
 	 * @param string $hook The current admin page hook.
 	 */
@@ -369,7 +355,7 @@ class Core {
 		$js_url = trailingslashit( $assets_url ) . 'index.js';
 
 		wp_enqueue_script(
-			Sockets::instance()->script_handle(),
+			self::SCRIPT_HANDLE,
 			$js_url,
 			$asset_file['dependencies'],
 			$asset_file['version'],
@@ -392,7 +378,7 @@ class Core {
 
 		// Use wp.domReady to ensure the DOM is fully loaded before mounting React.
 		wp_add_inline_script(
-			Sockets::instance()->script_handle(),
+			self::SCRIPT_HANDLE,
 			sprintf(
 				'wp.domReady( function() { window.WPSockets.createSocketsWpRoot( "%s", %s ); } );',
 				esc_js( $option_name ),

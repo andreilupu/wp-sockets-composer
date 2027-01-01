@@ -44,12 +44,46 @@ function finish(): void {
  * @return Sockets
  */
 function fx_sockets(): Sockets {
-	static $sockets = null;
+	return $GLOBALS['fx_main'];
+}
 
-	if ( null === $sockets ) {
-		$sockets = require dirname( __DIR__ ) . '/wp-sockets.php';
+/**
+ * The page registry behind an API object.
+ *
+ * @param object|null $api API object of any version. Default: the main fixture plugin's.
+ * @return object Its Core.
+ */
+function fx_core( ?object $api = null ): object {
+	$api  = $api ?? fx_sockets();
+	$core = new ReflectionProperty( $api, 'core' );
+	if ( PHP_VERSION_ID < 80100 ) {
+		$core->setAccessible( true );
 	}
-	return $sockets;
+	return $core->getValue( $api );
+}
+
+/**
+ * Require an entry file from a file of its own, which is written for the call and deleted after it.
+ *
+ * @param string $file  Absolute path of the calling file. Missing folders are made, and removed.
+ * @param string $entry The entry file.
+ * @return object What the entry file returned.
+ */
+function fx_require_from( string $file, string $entry ): object {
+	$made = array();
+	for ( $dir = dirname( $file ); ! is_dir( $dir ); $dir = dirname( $dir ) ) {
+		$made[] = $dir;
+	}
+	if ( $made ) {
+		mkdir( $made[0], 0777, true );
+	}
+	file_put_contents( $file, '<?php return require $entry;' );
+	try {
+		return require $file;
+	} finally {
+		unlink( $file );
+		array_map( 'rmdir', $made );
+	}
 }
 
 /**
@@ -63,12 +97,12 @@ function fx_only_pages( array $slugs, callable $callback ): void {
 	if ( PHP_VERSION_ID < 80100 ) {
 		$pages->setAccessible( true );
 	}
-	$all = $pages->getValue( Core::instance() );
-	$pages->setValue( Core::instance(), array_intersect_key( $all, array_flip( $slugs ) ) );
+	$all = $pages->getValue( fx_core() );
+	$pages->setValue( fx_core(), array_intersect_key( $all, array_flip( $slugs ) ) );
 	try {
 		$callback();
 	} finally {
-		$pages->setValue( Core::instance(), $all );
+		$pages->setValue( fx_core(), $all );
 	}
 }
 
@@ -76,7 +110,7 @@ function fx_only_pages( array $slugs, callable $callback ): void {
  * Delete every fixture option and its history, then act as an administrator.
  */
 function fx_reset(): void {
-	foreach ( Core::instance()->get_pages() as $slug => $config ) {
+	foreach ( fx_core()->get_pages() as $slug => $config ) {
 		if ( 0 !== strpos( $slug, 'fx-' ) ) {
 			continue;
 		}
