@@ -4,9 +4,15 @@ A modern, React-powered framework for building WordPress Admin Pages. This libra
 
 ## Installation
 
+With Composer:
+
 ```bash
 composer require andreilupu/wp-sockets
 ```
+
+Or copy the package's folder into your plugin. It needs no build step and no Composer.
+
+Either way, your plugin loads the package by requiring its file `wp-sockets.php`. This is also needed when your plugin uses Composer's autoloader.
 
 ## Examples
 
@@ -14,31 +20,32 @@ For complete working examples demonstrating both Composer and NPM integration me
 
 ## Usage
 
-### 1. Initialize the Library
+### 1. Load the Library
 
-In your plugin's `init` hook (or `plugins_loaded`), initialize the library.
+The file `wp-sockets.php` returns an object, and everything you do with the package goes through that object. Keep it in a small function of your own, so that every file of your plugin can reach it:
 
 ```php
-use function WPSockets\Core\wp_sockets_init;
-
-add_action( 'init', function() {
-    // Basic initialization
-    wp_sockets_init();
-    
-    // OR with custom assets URL (useful for symlinked local development)
-    // wp_sockets_init( plugin_dir_url( __FILE__ ) . 'vendor/andreilupu/wp-sockets/assets' );
-} );
+function my_plugin_sockets() {
+    static $sockets;
+    return $sockets ??= require __DIR__ . '/vendor/andreilupu/wp-sockets/wp-sockets.php';
+}
 ```
+
+Change the path if you copied the folder somewhere else.
+
+Use `require`, never `require_once`. PHP's `require_once` returns the object only the first time the file is loaded, and `true` after that. Another file of your plugin may have loaded it before. Requiring the file more than once is safe: it returns the same object each time.
+
+In the examples below, `$sockets` is this object.
 
 ### 2. Register an Admin Page
 
-Use `wp_sockets_register_page` to define your admin page and its components ("sockets").
+Call `register_page()` on the `init` hook to define your admin page and its components ("sockets"). There is nothing else to start: registering a page is enough.
 
 ```php
-use function WPSockets\Core\wp_sockets_register_page;
-
 add_action( 'init', function() {
-    wp_sockets_register_page( 'my-plugin-settings', [
+    $sockets = my_plugin_sockets();
+
+    $sockets->register_page( 'my-plugin-settings', [
         'page_title' => 'My Plugin Settings',
         'menu_title' => 'My Plugin',
         'capability' => 'manage_options',
@@ -56,7 +63,7 @@ add_action( 'init', function() {
                     ],
                     [
                         'id'    => 'enable_feature',
-                        'type'  => 'checkbox', // Assuming checkbox type exists or will exist
+                        'type'  => 'checkbox',
                         'label' => 'Enable Feature',
                     ]
                 ]
@@ -64,6 +71,27 @@ add_action( 'init', function() {
         ]
     ] );
 } );
+```
+
+The first argument is the page's slug, a string. The second is the page's config. It must be an array: anything else is a `TypeError`.
+
+The main keys of the config:
+
+| Key | Use |
+|---|---|
+| `page_title`, `menu_title` | Required. Without them the page is not registered, and a line is written to the PHP error log. |
+| `capability` | The capability a user needs to open the page. Default `manage_options`. |
+| `mode` | `panel` or `tabs`. Default `panel`. |
+| `id` | The name of the option the values are stored in. Default: the slug. |
+| `sockets` | The page's fields and the containers they sit in. |
+| `store` | Where the values are kept. Default `option`. See [The `store` setting](#the-store-setting). |
+| `assets_url` | The URL of the package's `assets` folder. The package finds this URL by itself. Set the key only if it finds the wrong one, for example when the package is symlinked during development. An empty value, or one that is not a string, is ignored. |
+| `abilities`, `exclude_from_abilities` | See [Abilities](#abilities). |
+
+For example, `assets_url` for a package installed by Composer:
+
+```php
+'assets_url' => plugin_dir_url( __FILE__ ) . 'vendor/andreilupu/wp-sockets/assets',
 ```
 
 ## Advanced Usage
@@ -81,7 +109,7 @@ By default, settings are saved to the WordPress Options API. To save to User Met
 A page can expose its settings as [WordPress Abilities](https://developer.wordpress.org/apis/abilities-api/), so that AI assistants, MCP servers and REST clients can read and change them. It is off unless the page asks for it.
 
 ```php
-wp_sockets_register_page( 'my-plugin-settings', [
+$sockets->register_page( 'my-plugin-settings', [
     'page_title'             => 'My Plugin',
     'menu_title'             => 'My Plugin',
     'abilities'              => [ 'namespace' => 'my-plugin' ], // or true
@@ -215,7 +243,7 @@ These types are built in wherever the field sits: at the top level, in a group, 
 - A field's own `sanitize_callback` replaces the built-in cleaning, and decides the stored form.
 - An invalid value from the settings screen is not stored: the field keeps its stored value and the rest is saved. A repeater counts as one field: one invalid child value keeps all its stored rows. Abilities refuse the whole call.
 - Keys already stored that no field declares are kept.
-- A key that is sent but that no field declares is stored as received by the settings screen, refused by abilities and dropped by `wp_sockets_sanitize_settings()`.
+- A key that is sent but that no field declares is stored as received by the settings screen, refused by abilities and dropped by `sanitize_settings()`.
 - An update of the package alone never rewrites stored data. A value is cleaned when something writes it.
 
 ### Where it applies
@@ -241,7 +269,7 @@ Nothing is stripped from `text`, `textarea` or `password` values, or from string
 A page's `store` says where its values are kept. The default, `'option'`, is the only store the PHP package has. Any other value means that you bring your own:
 
 ```php
-wp_sockets_register_page( 'my-plugin-settings', [
+$sockets->register_page( 'my-plugin-settings', [
     'page_title' => 'My Plugin',
     'menu_title' => 'My Plugin',
     'store'      => 'my_table',
@@ -255,48 +283,91 @@ Do not share an option id between pages with different stores. If another page w
 
 ### Reading settings
 
-`wp_sockets_get_settings( $slug )` returns every field of a page in the form above, with defaults applied. Secrets are included, so do not print the result. Stored keys that no field declares are left out.
+`$sockets->get_settings( $slug )` returns every field of a page in the form above, with defaults applied. Secrets are included, so do not print the result. Stored keys that no field declares are left out.
 
 ```php
-use function WPSockets\Core\wp_sockets_get_settings;
-
-$settings = wp_sockets_get_settings( 'my-plugin-settings' );
+$settings = $sockets->get_settings( 'my-plugin-settings' );
 if ( $settings['enable_feature'] ) { /* ... */ }
 ```
 
-`wp_sockets_get_setting( $slug, $field_id, $fallback = null )` returns one field. The fallback is for a page or field that does not exist; a field that was never saved gives its default.
+`$sockets->get_setting( $slug, $field_id, $fallback = null )` returns one field. The fallback is for a page or field that does not exist; a field that was never saved gives its default.
 
 ```php
-use function WPSockets\Core\wp_sockets_get_setting;
-
-$api_key = wp_sockets_get_setting( 'my-plugin-settings', 'api_key', '' );
+$api_key = $sockets->get_setting( 'my-plugin-settings', 'api_key', '' );
 ```
 
-Both take the page's slug, not its option id, and work once the page is registered. A stored value that cannot be read in the field's form gives the default; if your `sanitize_callback` stores another shape, add a `prepare_callback`. The functions return what a field's `prepare_callback` returns, so one that masks a secret masks it here too: read the stored value with `get_option()` then. For a page with a store of its own they report a notice and return an empty array and the fallback.
+Both take the page's slug, not its option id, and work once the page is registered. A stored value that cannot be read in the field's form gives the default; if your `sanitize_callback` stores another shape, add a `prepare_callback`. They return what a field's `prepare_callback` returns, so one that masks a secret masks it here too: read the stored value with `get_option()` then. For a page with a store of its own they report a notice and return an empty array and the fallback.
 
 ### Helpers for a store of your own
 
 Both work for any registered page, whatever its `store`, and save nothing. They do not check permissions: do that in your route.
 
-`wp_sockets_validate_settings( $slug, $incoming )` is strict, like abilities. It returns `true`, or a `WP_Error` whose data has `fields`, the id of each refused field with the reason. A key that no field declares is refused too. A `sanitize_callback` runs during the check, because it may refuse the value.
+`$sockets->validate_settings( $slug, $incoming )` is strict, like abilities. It returns `true`, or a `WP_Error` whose data has `fields`, the id of each refused field with the reason. A key that no field declares is refused too. A `sanitize_callback` runs during the check, because it may refuse the value.
 
 ```php
-use function WPSockets\Core\wp_sockets_validate_settings;
-
-$valid = wp_sockets_validate_settings( 'my-plugin-settings', (array) $request->get_json_params() );
+$valid = $sockets->validate_settings( 'my-plugin-settings', (array) $request->get_json_params() );
 if ( is_wp_error( $valid ) ) {
     return $valid; // $valid->get_error_data()['fields'] is [ 'count' => 'count must be ...' ]
 }
 ```
 
-`wp_sockets_sanitize_settings( $slug, $incoming, $stored = [] )` is lenient, like the settings screen. It returns `$stored` with the valid fields of `$incoming` cleaned and put over it. An invalid field keeps its value from `$stored`, and keys that no field declares are dropped, in repeater rows too.
+`$sockets->sanitize_settings( $slug, $incoming, $stored = [] )` is lenient, like the settings screen. It returns `$stored` with the valid fields of `$incoming` cleaned and put over it. An invalid field keeps its value from `$stored`, and keys that no field declares are dropped, in repeater rows too.
 
 ```php
-use function WPSockets\Core\wp_sockets_sanitize_settings;
-
-$values = wp_sockets_sanitize_settings( 'my-plugin-settings', (array) $request->get_json_params(), my_table_read() );
+$values = $sockets->sanitize_settings( 'my-plugin-settings', (array) $request->get_json_params(), my_table_read() );
 my_table_write( $values );
 ```
+
+## Two plugins, two versions
+
+Several plugins on one site can use this package, and each may ship a different version of it. Every plugin runs on exactly the version it shipped. An update of one plugin does not change which version another one runs on. This works because each release has a PHP namespace of its own, and its script and style handles carry the version. Your code does not name that namespace, so updating the package does not mean editing your code for it.
+
+Two plugins that ship the same version share one copy: the files of the plugin that loads first serve both. Inside one copy, a second page with the same slug replaces the first. So start your slugs and option ids with the name of your plugin.
+
+This has costs:
+
+- A fix does not spread. It reaches a site only when each plugin updates its own copy of the package, security fixes included.
+- Several versions of the package may be loaded in one request.
+- It holds for tagged releases only. Two plugins that install `dev-main` at different commits may carry the same version, and then both run on the code of whichever loads first.
+
+### When two copies claim the same option or slug
+
+One copy does not know the fields of another, so two copies cannot share an option or a screen. The first one keeps it. That is normally the copy that registered a page first. The later copy reports the clash with `_doing_it_wrong()`, which shows when `WP_DEBUG` is on. The same message is reported once per request.
+
+**The same option.** The copy that registered the option as a setting first keeps it. Every page of a later copy that stores in that option is refused whole. It has no screen, no setting and no ability that can run. An ability that was already listed when the page was refused stays listed, but returns an error. There is one notice per page, which names the page and the option. A page with a [store of its own](#the-store-setting) is not refused.
+
+Settings are registered on `init`, at priority 100, so register your pages before that. A page registered later is checked when `register_page()` runs. It is decided at that moment: if a [`wp_sockets_page_config_{slug}`](EXTENSIBILITY.md#changing-a-page-of-another-plugin) filter added afterwards moves its `id` onto another copy's option, it is not checked again. Registering the same slug again with an option that is free makes it a page again. Like any page registered this late, it has no setting, so its screen cannot save.
+
+For a page refused because of its option, the plugin's own code sees this:
+
+| Call | Before the settings are registered | After the page is refused |
+|---|---|---|
+| `get_settings()` | The page's fields, with the values stored in the shared option | An empty array |
+| `get_setting()` | The field's value from the shared option | The fallback you pass, not the field's default |
+| `validate_settings()` | Checks as usual | A `WP_Error` |
+
+**The same slug, with a different option.** The later copy's page loses only its screen: it gets no menu entry and no script. Its setting and its abilities keep working. There is one notice, in admin requests. The same happens if any other plugin already has an admin page with that slug.
+
+Two copies that each have a page with the same slug also share the filter name `wp_sockets_page_config_{slug}`. A callback on it is applied to the pages of both.
+
+### Loading your own script after the package's
+
+The script handle carries the version, so do not write it in your code. `$sockets->script_handle()` returns it: see [EXTENSIBILITY.md](EXTENSIBILITY.md#loading-your-script). `$sockets->version()` returns the version itself.
+
+## Upgrading to 0.2.0-alpha.1
+
+The package's functions are gone. You now reach it through the object that `wp-sockets.php` returns: see [Usage](#usage).
+
+| Before | Now |
+|---|---|
+| `wp_sockets_register_page()`, `wp_sockets_get_settings()`, `wp_sockets_get_setting()`, `wp_sockets_validate_settings()`, `wp_sockets_sanitize_settings()` | The method of the same name without `wp_sockets_`, on the object `wp-sockets.php` returns |
+| `wp_sockets_init()` | Nothing: registering a page is enough |
+| `wp_sockets_init( $assets_url )` | The page config key `assets_url` |
+| The namespace `WPSockets\Core` | Gone; a plugin names no namespace of the package |
+| Script handle `wp-sockets-js`, style handle `wp-sockets-css` | `wp-sockets-js-<version>`, `wp-sockets-css-<version>`; ask `script_handle()` for the script's |
+| Filter `wp_sockets_pages` | Filter `wp_sockets_page_config_{slug}`, for one page |
+
+The methods take the same arguments as the functions did. `register_page()` is stricter: a config that is not an array is now a `TypeError`. Stored values do not change.
 
 ## Upgrading existing pages
 
@@ -324,7 +395,48 @@ wp-env start
 composer test
 ```
 
+Some tests load a second version of the package beside the first. `composer test` makes the copies for that in `tests/.copies/`, which git ignores. To run one file by hand, make them first:
+
+```bash
+php tests/make-copies.php
+wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/fields.php
+```
+
+The copies do not follow your changes. After a change under `src/`, run `php tests/make-copies.php` again, or the tests use the old code for the second version.
+
+`tests/versions.php` is run three times: as it is, with the argument `other-first`, which loads the second version before the first, and with `early-abilities`, which lists the abilities before the settings are registered.
+
 The WordPress version is `core` in `.wp-env.json`; run `wp-env start --update` after changing it.
+
+## Releasing
+
+The version is written in several places: the constant `Sockets::VERSION`, the namespace in `wp-sockets.php` and in the PHP files of `src/` and `tests/`, and `composer.json`. `composer set-version` changes them all. It accepts a version such as `1.2.3`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`, optionally followed by `-dev`. It also works on a copy of the package without `tests/`.
+
+A release is two commits. This example releases `0.2.0-alpha.1`.
+
+1. Set the version, commit, and tag the commit with `v` and the version:
+
+   ```bash
+   composer set-version -- 0.2.0-alpha.1
+   composer dump-autoload
+   composer test
+   git commit -am "Release 0.2.0-alpha.1"
+   git tag v0.2.0-alpha.1
+   composer check-version
+   ```
+
+2. Straight after, set the next version with `-dev`, and commit. Otherwise an install of `dev-main` would carry the namespace of the release:
+
+   ```bash
+   composer set-version -- 0.2.0-alpha.2-dev
+   composer dump-autoload
+   git commit -am "Start 0.2.0-alpha.2"
+   composer check-version
+   ```
+
+`composer dump-autoload` is needed each time because Composer's generated files still name the old namespace.
+
+`composer check-version` checks that the steps were followed. On a tagged commit, the tag must be `v` and the version. On any other commit, the version must not be tagged yet. It reads the tags of the repository it runs in. In a checkout without tags, such as a shallow clone, it reports OK even for a version that is already tagged, so fetch the tags first.
 
 ## Requirements
 
