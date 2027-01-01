@@ -45,6 +45,7 @@ $src = function ( string $slug, array $extra = array() ) use ( $api, $handle ) {
 	$api->register_page( $slug, $extra + array( 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => array() ) );
 	wp_dequeue_script( $handle );
 	wp_deregister_script( $handle );
+	Core::instance()->register_admin_pages();
 	Core::instance()->enqueue_scripts( 'toplevel_page_' . $slug );
 	return wp_scripts()->registered[ $handle ]->src ?? null;
 };

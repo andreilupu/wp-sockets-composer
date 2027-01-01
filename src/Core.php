@@ -25,8 +25,6 @@ class Core {
 	 */
 	protected static $instance = null;
 
-
-
 	/**
 	 * Registered pages.
 	 *
@@ -63,7 +61,7 @@ class Core {
 	private $screens = array();
 
 	/**
-	 * Slugs of the pages without a screen, because the slug was an admin page already, as keys.
+	 * Slugs of the pages without a screen, because they would save into another copy's option, as keys.
 	 *
 	 * @var array
 	 */
@@ -116,7 +114,7 @@ class Core {
 			error_log( 'WP Sockets: Invalid page configuration for slug: ' . sanitize_key( $slug ) );
 			return;
 		}
-		unset( $this->refused[ $slug ] );
+		unset( $this->refused[ $slug ], $this->screenless[ $slug ] );
 		$this->pages[ $slug ] = $config;
 
 		// Once a copy has registered its settings, this page's option may be one of them.
@@ -125,6 +123,7 @@ class Core {
 			if ( 'option' === Fields::store( $page ) && $this->refuse_taken_option( Fields::option_name( (string) $slug, $page ), array( $slug ) ) ) {
 				return;
 			}
+			$this->close_unsafe_screen( (string) $slug, $page );
 		}
 
 		Abilities::report_late( (string) $slug, $config );
@@ -138,7 +137,7 @@ class Core {
 	 * @return bool Whether they were refused.
 	 */
 	private function refuse_taken_option( string $option_name, array $slugs ): bool {
-		if ( isset( $this->registered_options[ $option_name ] ) || 'wp_sockets' !== ( get_registered_settings()[ $option_name ]['group'] ?? null ) ) {
+		if ( ! $this->is_taken( $option_name ) ) {
 			return false;
 		}
 
@@ -148,6 +147,34 @@ class Core {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Give a page with a store of its own no screen if its option id is a setting of another copy.
+	 *
+	 * The bundled script saves under the option id whatever the store.
+	 *
+	 * @param string $slug   Page slug.
+	 * @param array  $config Page config.
+	 */
+	private function close_unsafe_screen( string $slug, array $config ): void {
+		$option_name = Fields::option_name( $slug, $config );
+		if ( 'option' === Fields::store( $config ) || ! $this->is_taken( $option_name ) ) {
+			return;
+		}
+
+		$this->screenless[ $slug ] = true;
+		Fields::notice( sprintf( 'Page "%1$s" has no screen: its option id "%2$s" already belongs to a page of another version of WP Sockets, and the screen would save into it.', $slug, $option_name ) );
+	}
+
+	/**
+	 * Whether an option is a setting that another copy registered.
+	 *
+	 * @param string $option_name Option name.
+	 * @return bool
+	 */
+	private function is_taken( string $option_name ): bool {
+		return ! isset( $this->registered_options[ $option_name ] ) && 'wp_sockets' === ( get_registered_settings()[ $option_name ]['group'] ?? null );
 	}
 
 	/**
@@ -189,7 +216,8 @@ class Core {
 	public function register_settings() {
 		$options = array();
 		$stores  = array();
-		foreach ( $this->get_pages() as $page_slug => $config ) {
+		$pages   = $this->get_pages();
+		foreach ( $pages as $page_slug => $config ) {
 			// If the page has a specific setting ID, use it. Otherwise use the page slug.
 			$option_name = $config['id'] ?? $page_slug;
 			$store       = Fields::store( $config );
@@ -234,19 +262,30 @@ class Core {
 				)
 			);
 		}
+
+		// Only now are this copy's own options known.
+		foreach ( $pages as $page_slug => $config ) {
+			$this->close_unsafe_screen( (string) $page_slug, $config );
+		}
 	}
 
 	/**
 	 * Register admin pages based on the configuration.
 	 *
-	 * A page whose slug is an admin page already gets no screen. Its setting and abilities stay.
+	 * A page whose slug is an admin page already gets no screen, nor does one that would save into
+	 * another copy's option. The rest of such a page stays.
 	 */
 	public function register_admin_pages() {
 		$pages = $this->get_pages();
 
 		foreach ( $pages as $page_slug => $config ) {
+			// Again: a copy that came later may have registered the option since.
+			$this->close_unsafe_screen( (string) $page_slug, $config );
+			if ( isset( $this->screenless[ $page_slug ] ) ) {
+				continue;
+			}
+
 			if ( ! isset( $this->screens[ $page_slug ] ) && isset( $GLOBALS['admin_page_hooks'][ $page_slug ] ) ) {
-				$this->screenless[ $page_slug ] = true;
 				Fields::notice( sprintf( 'Page "%s" has no settings screen: another plugin already has an admin page with this slug.', $page_slug ) );
 				continue;
 			}
@@ -267,12 +306,12 @@ class Core {
 	}
 
 	/**
-	 * Enqueue the necessary scripts and styles.
+	 * Enqueue the necessary scripts and styles, on a screen this copy built.
 	 *
 	 * @param string $hook The current admin page hook.
 	 */
 	public function enqueue_scripts( $hook ) {
-		$pages               = array_diff_key( $this->get_pages(), $this->screenless );
+		$pages               = array_diff_key( array_intersect_key( $this->get_pages(), $this->screens ), $this->screenless );
 		$current_page_slug   = null;
 		$current_page_config = null;
 

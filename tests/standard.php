@@ -56,6 +56,7 @@ check( 'without abilities there is nothing to report', 0 === $late( 'fx-own-quie
 $init = function ( $slug ) {
 	$handle = fx_sockets()->script_handle();
 	wp_scripts()->remove( $handle );
+	Core::instance()->register_admin_pages();
 	Core::instance()->enqueue_scripts( 'toplevel_page_' . $slug );
 	return implode( "\n", (array) wp_scripts()->get_data( $handle, 'after' ) );
 };
