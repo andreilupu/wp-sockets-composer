@@ -91,4 +91,46 @@ check( 'wp_sockets_pages is no longer applied', isset( Core::instance()->get_pag
 remove_filter( 'wp_sockets_pages', '__return_empty_array' );
 check( 'the API object has the seven methods of the design and no other', array() === array_diff( array( 'register_page', 'get_settings', 'get_setting', 'validate_settings', 'sanitize_settings', 'version', 'script_handle' ), get_class_methods( $api ) ) && 8 === count( get_class_methods( $api ) ) );
 
+// A callback may read settings: its own page's filter is skipped while it runs.
+$adds  = function ( string $reads, string $field, &$seen = null ) use ( $text ) {
+	return function ( $config ) use ( $reads, $field, &$seen, $text ) {
+		$seen                = fx_sockets()->get_settings( $reads );
+		$config['sockets'][] = $text( $field );
+		return $config;
+	};
+};
+$inner = null;
+$own   = $adds( 'fx-off', 'added', $inner );
+add_filter( 'wp_sockets_page_config_fx-off', $own );
+$outer = $api->get_settings( 'fx-off' );
+check( 'a callback can read its own page, which it gets unfiltered', isset( $outer['added'] ) && isset( $inner['plain'] ) && ! isset( $inner['added'] ) );
+remove_filter( 'wp_sockets_page_config_fx-off', $own );
+
+$of_off   = $adds( 'fx-basic', 'added_off' );
+$of_basic = $adds( 'fx-off', 'added_basic' );
+add_filter( 'wp_sockets_page_config_fx-off', $of_off );
+add_filter( 'wp_sockets_page_config_fx-basic', $of_basic );
+check( 'two callbacks can read each other\'s page, and both changes apply', array_key_exists( 'added_off', $api->get_settings( 'fx-off' ) ) && array_key_exists( 'added_basic', $api->get_settings( 'fx-basic' ) ) );
+remove_filter( 'wp_sockets_page_config_fx-off', $of_off );
+remove_filter( 'wp_sockets_page_config_fx-basic', $of_basic );
+
+$throw = true;
+$once  = function ( $config ) use ( &$throw, $text ) {
+	if ( $throw ) {
+		$throw = false;
+		throw new RuntimeException( 'fx' );
+	}
+	$config['sockets'][] = $text( 'added' );
+	return $config;
+};
+add_filter( 'wp_sockets_page_config_fx-off', $once );
+$caught = false;
+try {
+	$api->get_settings( 'fx-off' );
+} catch ( RuntimeException $e ) {
+	$caught = true;
+}
+check( 'after a callback throws, the filter applies on the next read', $caught && array_key_exists( 'added', $api->get_settings( 'fx-off' ) ) );
+remove_filter( 'wp_sockets_page_config_fx-off', $once );
+
 finish();

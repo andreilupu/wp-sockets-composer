@@ -35,6 +35,13 @@ class Core {
 	protected $pages = array();
 
 	/**
+	 * Slugs of the pages whose config filter is running now.
+	 *
+	 * @var array<string|int, true>
+	 */
+	private $filtering = array();
+
+	/**
 	 * Main Core Instance.
 	 *
 	 * Ensures only one instance of Core is loaded or can be loaded.
@@ -93,12 +100,26 @@ class Core {
 	public function get_pages() {
 		$pages = array();
 		foreach ( $this->pages as $slug => $config ) {
-			/**
-			 * Filter the config of one page, each time the pages are read.
-			 *
-			 * @param array $config The page's config. A return that is not an array is ignored.
-			 */
-			$filtered       = apply_filters( "wp_sockets_page_config_{$slug}", $config );
+			// A callback that reads the pages would otherwise run itself again, without end.
+			if ( isset( $this->filtering[ $slug ] ) ) {
+				$pages[ $slug ] = $config;
+				continue;
+			}
+
+			$this->filtering[ $slug ] = true;
+			try {
+				/**
+				 * Filter the config of one page, each time the pages are read.
+				 *
+				 * Inside its own callback a page's config is read unfiltered.
+				 *
+				 * @param array $config The page's config. A return that is not an array is ignored.
+				 */
+				$filtered = apply_filters( "wp_sockets_page_config_{$slug}", $config );
+			} finally {
+				unset( $this->filtering[ $slug ] );
+			}
+
 			$pages[ $slug ] = is_array( $filtered ) ? $filtered : $config;
 		}
 		return $pages;
