@@ -27,6 +27,8 @@
     "scripts": {
         "lint": "phpcs",
         "lint:fix": "phpcbf",
+        "set-version": "@php scripts/set-version.php",
+        "check-version": "@php scripts/check-version.php",
         "test": [
             "phpcs",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/baseline.php",
@@ -39,7 +41,8 @@
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-undo-reset.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-rest.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/consistency.php",
-            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/entry.php"
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/entry.php",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/release.php"
         ]
     },
     "config": {
