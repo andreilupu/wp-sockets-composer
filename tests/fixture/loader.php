@@ -12,6 +12,9 @@
  * `early-abilities` the abilities are listed before the settings are registered, as a plugin that
  * reads them early on `init` does.
  *
+ * With `with-trio` there is no rival: after `main` come `middle`, on another version, and `last`, on
+ * the version of `main`.
+ *
  * @package WPSockets
  */
 
@@ -52,7 +55,11 @@ if ( $GLOBALS['fx_early'] ) {
 	add_action( 'init', 'wp_get_abilities', 50, 0 );
 }
 
-foreach ( $GLOBALS['fx_other_first'] ? array( $GLOBALS['fx_rival'], 'main' ) : array( 'main', $GLOBALS['fx_rival'] ) as $fx_plugin ) {
+$fx_plugins = $GLOBALS['fx_other_first'] ? array( $GLOBALS['fx_rival'], 'main' ) : array( 'main', $GLOBALS['fx_rival'] );
+if ( in_array( 'with-trio', $fx_args, true ) ) {
+	$fx_plugins = array( 'main', 'middle', 'last' );
+}
+foreach ( $fx_plugins as $fx_plugin ) {
 	require WP_CONTENT_DIR . '/wp-sockets-pkg/tests/fixture/' . $fx_plugin . '/plugin.php';
 }
-unset( $fx_args, $fx_plugin );
+unset( $fx_args, $fx_plugins, $fx_plugin );

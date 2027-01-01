@@ -128,7 +128,7 @@ class Core {
 			$this->close_unsafe_screen( (string) $slug, $page );
 		}
 
-		Abilities::report_late( (string) $slug, $config );
+		Abilities::report_late( $this, (string) $slug, $config );
 	}
 
 	/**
@@ -269,6 +269,22 @@ class Core {
 		foreach ( $pages as $page_slug => $config ) {
 			$this->close_unsafe_screen( (string) $page_slug, $config );
 		}
+	}
+
+	/**
+	 * Register the ability categories of the pages.
+	 * Hooked on wp_abilities_api_categories_init.
+	 */
+	public function register_ability_categories() {
+		Abilities::register_categories( $this );
+	}
+
+	/**
+	 * Register the abilities of the pages.
+	 * Hooked on wp_abilities_api_init.
+	 */
+	public function register_abilities() {
+		Abilities::register( $this );
 	}
 
 	/**

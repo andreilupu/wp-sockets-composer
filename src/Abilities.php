@@ -28,21 +28,17 @@ class Abilities {
 	);
 
 	/**
-	 * Whether registration has already run.
-	 *
-	 * @var bool
-	 */
-	private static $registered = false;
-
-	/**
-	 * Page registries, in the order in which the plugins first registered a page.
+	 * Registries whose turn to register abilities is over.
 	 *
 	 * @var Core[]
 	 */
-	private static $registries = array();
+	private static $done = array();
 
 	/**
-	 * Hook registration, on WordPress versions that have the Abilities API.
+	 * Hook a registry in, on WordPress versions that have the Abilities API.
+	 *
+	 * Each registry has hooks of its own, as it has for its settings: plugins on other versions
+	 * then take their turn in between, in the order of the first pages.
 	 *
 	 * @param Core $core Registry whose pages may have abilities.
 	 */
@@ -51,26 +47,29 @@ class Abilities {
 			return;
 		}
 
-		if ( ! in_array( $core, self::$registries, true ) ) {
-			self::$registries[] = $core;
+		$register = array( $core, 'register_abilities' );
+		if ( doing_action( 'wp_abilities_api_init' ) && ! has_action( 'wp_abilities_api_init', $register ) && $GLOBALS['wp_filter']['wp_abilities_api_init']->current_priority() >= 10 ) {
+			// WordPress does not run a callback added to the priority it is at, or to one it has passed.
+			self::$done[] = $core;
 		}
 
-		add_action( 'wp_abilities_api_categories_init', array( self::class, 'register_categories' ) );
-		add_action( 'wp_abilities_api_init', array( self::class, 'register' ) );
+		add_action( 'wp_abilities_api_categories_init', array( $core, 'register_ability_categories' ) );
+		add_action( 'wp_abilities_api_init', $register );
 	}
 
 	/**
 	 * Report a page that arrives after registration has run: it is not exposed.
 	 *
+	 * @param Core   $core   Registry of the page.
 	 * @param string $slug   Page slug.
 	 * @param array  $config Page config.
 	 */
-	public static function report_late( string $slug, array $config ): void {
+	public static function report_late( Core $core, string $slug, array $config ): void {
 		if ( ! function_exists( 'wp_register_ability' ) ) {
 			return;
 		}
 
-		$late = self::$registered || ( did_action( 'wp_abilities_api_init' ) && ! doing_action( 'wp_abilities_api_init' ) );
+		$late = in_array( $core, self::$done, true ) || ( did_action( 'wp_abilities_api_init' ) && ! doing_action( 'wp_abilities_api_init' ) );
 		if ( $late && ! self::report_store( $slug, $config ) && self::options( $slug, $config )['enabled'] ) {
 			Fields::notice( sprintf( 'Page "%s" was registered after abilities were initialised, so it has none.', $slug ) );
 		}
@@ -156,43 +155,41 @@ class Abilities {
 	}
 
 	/**
-	 * Register one category per namespace.
-	 * Hooked on wp_abilities_api_categories_init.
+	 * Register one category per namespace of a plugin's pages.
+	 *
+	 * @param Core $core Registry of the plugin.
 	 */
-	public static function register_categories(): void {
-		foreach ( self::$registries as $core ) {
-			foreach ( $core->get_pages() as $slug => $config ) {
-				$options = self::options( $slug, $config );
+	public static function register_categories( Core $core ): void {
+		foreach ( $core->get_pages() as $slug => $config ) {
+			$options = self::options( $slug, $config );
 
-				// The first page of a namespace names the category.
-				if ( ! $options['enabled'] || '' === $options['namespace'] || ! $options['only'] || wp_has_ability_category( $options['namespace'] ) ) {
-					continue;
-				}
-
-				wp_register_ability_category(
-					$options['namespace'],
-					array(
-						'label'       => (string) $config['page_title'],
-						'description' => sprintf( 'Settings of %s.', $config['page_title'] ),
-					)
-				);
+			// The first page of a namespace names the category.
+			if ( ! $options['enabled'] || '' === $options['namespace'] || ! $options['only'] || wp_has_ability_category( $options['namespace'] ) ) {
+				continue;
 			}
+
+			wp_register_ability_category(
+				$options['namespace'],
+				array(
+					'label'       => (string) $config['page_title'],
+					'description' => sprintf( 'Settings of %s.', $config['page_title'] ),
+				)
+			);
 		}
 	}
 
 	/**
-	 * Register the abilities of every enabled page.
-	 * Hooked on wp_abilities_api_init.
+	 * Register the abilities of every enabled page of a plugin.
+	 *
+	 * @param Core $core Registry of the plugin.
 	 */
-	public static function register(): void {
-		self::$registered = true;
+	public static function register( Core $core ): void {
+		self::$done[] = $core;
 
-		foreach ( self::$registries as $core ) {
-			foreach ( $core->get_pages() as $slug => $config ) {
-				$slug = (string) $slug;
-				if ( ! self::report_store( $slug, $config ) && self::options( $slug, $config )['enabled'] ) {
-					self::register_page( $core, $slug, $config );
-				}
+		foreach ( $core->get_pages() as $slug => $config ) {
+			$slug = (string) $slug;
+			if ( ! self::report_store( $slug, $config ) && self::options( $slug, $config )['enabled'] ) {
+				self::register_page( $core, $slug, $config );
 			}
 		}
 	}
