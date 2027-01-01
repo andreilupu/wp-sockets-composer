@@ -67,6 +67,10 @@ function stamp( string $root, string $version ): array {
 
 	$paths = array( 'wp-sockets.php', 'composer.json' );
 	foreach ( array( 'src', 'tests' ) as $folder ) {
+		// A shipped package has no tests.
+		if ( ! is_dir( $root . '/' . $folder ) ) {
+			continue;
+		}
 		$inside = new \RecursiveCallbackFilterIterator(
 			new \RecursiveDirectoryIterator( $root . '/' . $folder, \FilesystemIterator::SKIP_DOTS ),
 			static function ( $item ) {

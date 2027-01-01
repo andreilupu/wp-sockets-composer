@@ -31,6 +31,7 @@
         "check-version": "@php scripts/check-version.php",
         "test": [
             "phpcs",
+            "@php tests/make-copies.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/baseline.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/fields.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/values.php",
@@ -42,7 +43,9 @@
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/abilities-rest.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/consistency.php",
             "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/entry.php",
-            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/release.php"
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/release.php",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php",
+            "wp-env run cli -- wp eval-file wp-content/wp-sockets-pkg/tests/versions.php other-first"
         ]
     },
     "config": {
