@@ -2,12 +2,12 @@
 /**
  * Field definitions built from the fixture pages.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
-use WPSockets\Core\Core;
-use WPSockets\Core\Fields;
+use WPSockets\V0_2_0_alpha_1_dev\Core;
+use WPSockets\V0_2_0_alpha_1_dev\Fields;
 $pages = Core::instance()->get_pages();
 $basic = $pages['fx-basic'];
 $f     = Fields::from_page( $basic );

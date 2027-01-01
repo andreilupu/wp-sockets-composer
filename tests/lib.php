@@ -2,10 +2,10 @@
 /**
  * Helpers shared by the test files run through `wp eval-file`.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
-use WPSockets\Core\Core;
+use WPSockets\V0_2_0_alpha_1_dev\{Core, Sockets};
 
 $GLOBALS['fx_checks'] = array(
 	'passed' => 0,
@@ -35,6 +35,40 @@ function finish(): void {
 	echo "RESULT: {$passed}/{$total}\n";
 	if ( $passed !== $total ) {
 		exit( 1 );
+	}
+}
+
+/**
+ * The API object of the copy under test.
+ *
+ * @return Sockets
+ */
+function fx_sockets(): Sockets {
+	static $sockets = null;
+
+	if ( null === $sockets ) {
+		$sockets = require dirname( __DIR__ ) . '/wp-sockets.php';
+	}
+	return $sockets;
+}
+
+/**
+ * Run the callback while the copy under test knows only the given pages.
+ *
+ * @param string[] $slugs    Slugs of the pages to keep.
+ * @param callable $callback What to run.
+ */
+function fx_only_pages( array $slugs, callable $callback ): void {
+	$pages = new ReflectionProperty( Core::class, 'pages' );
+	if ( PHP_VERSION_ID < 80100 ) {
+		$pages->setAccessible( true );
+	}
+	$all = $pages->getValue( Core::instance() );
+	$pages->setValue( Core::instance(), array_intersect_key( $all, array_flip( $slugs ) ) );
+	try {
+		$callback();
+	} finally {
+		$pages->setValue( Core::instance(), $all );
 	}
 }
 

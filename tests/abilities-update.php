@@ -2,13 +2,12 @@
 /**
  * The update ability and the change history.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
 
-use WPSockets\Core\{Abilities, History};
-use function WPSockets\Core\wp_sockets_register_page;
+use WPSockets\V0_2_0_alpha_1_dev\{Abilities, History};
 
 /**
  * Whether a result is an error with one of these codes.
@@ -23,7 +22,7 @@ function fx_code( $result, string ...$codes ): bool {
 
 // Two pages sharing one option, registered before anything asks for abilities.
 $page = function ( $slug, $prefix, $sockets ) {
-	wp_sockets_register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'id' => 'fx_pair', 'sockets' => $sockets, 'abilities' => array( 'prefix' => $prefix ) ) );
+	fx_sockets()->register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'id' => 'fx_pair', 'sockets' => $sockets, 'abilities' => array( 'prefix' => $prefix ) ) );
 };
 delete_option( 'fx_pair' );
 delete_option( 'fx_pair_wp_sockets_history' );
@@ -243,7 +242,7 @@ $junk = array(
 		return 'garbage';
 	},
 );
-wp_sockets_register_page(
+fx_sockets()->register_page(
 	'fx-odd',
 	array(
 		'page_title' => 'Odd',

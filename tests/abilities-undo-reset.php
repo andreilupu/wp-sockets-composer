@@ -2,12 +2,11 @@
 /**
  * The undo and reset abilities.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
 
-use function WPSockets\Core\wp_sockets_register_page;
 
 /**
  * Whether a result is an error with this code.
@@ -22,7 +21,7 @@ function fx_code( $result, string $code ): bool {
 
 // Two pages sharing one option, registered before anything asks for abilities.
 $page = function ( $slug, $prefix, $sockets ) {
-	wp_sockets_register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'id' => 'fx_pair', 'sockets' => $sockets, 'abilities' => array( 'prefix' => $prefix ) ) );
+	fx_sockets()->register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'id' => 'fx_pair', 'sockets' => $sockets, 'abilities' => array( 'prefix' => $prefix ) ) );
 };
 $page(
 	'fx-pair-a',

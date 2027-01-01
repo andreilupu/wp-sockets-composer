@@ -2,13 +2,12 @@
 /**
  * Registration of the abilities, and the describe and get abilities.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
 
-use WPSockets\Core\{Abilities, Core};
-use function WPSockets\Core\wp_sockets_register_page;
+use WPSockets\V0_2_0_alpha_1_dev\{Abilities, Core};
 
 // Everything the package reports while abilities register, on the first use below.
 $reported = array();
@@ -21,7 +20,7 @@ add_action(
 	2
 );
 $page = function ( $slug, $abilities, $sockets, $excluded = array() ) {
-	wp_sockets_register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => $sockets, 'abilities' => $abilities, 'exclude_from_abilities' => $excluded ) );
+	fx_sockets()->register_page( $slug, array( 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => $sockets, 'abilities' => $abilities, 'exclude_from_abilities' => $excluded ) );
 };
 $text = function ( $id ) {
 	return array( 'id' => $id, 'type' => 'text' );
@@ -179,7 +178,7 @@ $off = Abilities::can( 'fx-basic' );
 check( 'filter switches a page off', is_wp_error( $off ) && 'wp_sockets_abilities_disabled' === $off->get_error_code() );
 remove_filter( 'wp_sockets_abilities_enabled', '__return_false' );
 
-wp_sockets_register_page( 'fx-late', array( 'page_title' => 'Late', 'menu_title' => 'Late', 'abilities' => true, 'sockets' => array() ) );
+fx_sockets()->register_page( 'fx-late', array( 'page_title' => 'Late', 'menu_title' => 'Late', 'abilities' => true, 'sockets' => array() ) );
 check( 'a page registered too late is reported', 1 === count( preg_grep( '/fx-late/', $reported ) ) && ! wp_has_ability( 'fx-late/get-settings' ) );
 
 fx_user( 'editor' );

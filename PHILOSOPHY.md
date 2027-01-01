@@ -38,6 +38,8 @@ A developer who does not want to deal with saving drops the package into their p
 ### 3. Plugins do not break each other
 Several plugins can use the framework at once, also in different versions, without one changing how another behaves.
 
+This is kept by giving every release its own PHP namespace, so each plugin runs on the version it shipped. The price is that a fix does not spread: it reaches a site only when each plugin updates its own copy. See "Two plugins, two versions" in the README.
+
 ### 4. Use what WordPress already has
 DataViews and DataForms are part of the core vision. Wherever WordPress or its ecosystem already offers a tool (components, data stores, REST schemas, sanitizers, the Settings and Abilities APIs), the framework uses it instead of building its own.
 

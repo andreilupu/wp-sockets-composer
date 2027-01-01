@@ -2,10 +2,10 @@
 /**
  * Changes made through abilities, kept so they can be undone.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
-namespace WPSockets\Core;
+namespace WPSockets\V0_2_0_alpha_1_dev;
 
 /**
  * Class History

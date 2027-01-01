@@ -2,7 +2,7 @@
 /**
  * Behaviour of the package before abilities were added.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';

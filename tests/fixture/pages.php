@@ -2,10 +2,8 @@
 /**
  * Fixture pages for the test harness.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
-
-use function WPSockets\Core\wp_sockets_register_page;
 
 add_action(
 	'init',
@@ -19,7 +17,7 @@ add_action(
 		};
 
 		$page = function ( $slug, $sockets, $extra = array() ) {
-			wp_sockets_register_page(
+			$GLOBALS['fx_main']->register_page(
 				$slug,
 				array_merge(
 					array(

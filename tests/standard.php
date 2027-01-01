@@ -2,13 +2,12 @@
 /**
  * The storage standard: the `store` page setting, reading settings, and the helpers for a custom store.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
 
-use WPSockets\Core\Core;
-use function WPSockets\Core\{wp_sockets_get_setting, wp_sockets_get_settings, wp_sockets_register_page, wp_sockets_sanitize_settings, wp_sockets_validate_settings};
+use WPSockets\V0_2_0_alpha_1_dev\Core;
 
 $reported = array();
 add_action(
@@ -47,7 +46,7 @@ $late  = function ( $slug, $extra ) use ( $notices ) {
 	return $notices(
 		$slug,
 		function () use ( $slug, $extra ) {
-			wp_sockets_register_page( $slug, $extra + array( 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => array() ) );
+			fx_sockets()->register_page( $slug, $extra + array( 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => array() ) );
 		}
 	);
 };
@@ -55,9 +54,11 @@ check( 'a late page with its own store is reported once', 1 === $late( 'fx-own-l
 check( 'without abilities there is nothing to report', 0 === $late( 'fx-own-quiet', array( 'store' => 'x' ) ) && 0 === $late( 'fx-own-off', array( 'store' => 'x', 'abilities' => false ) ) );
 
 $init = function ( $slug ) {
-	wp_scripts()->remove( 'wp-sockets-js' );
+	$handle = fx_sockets()->script_handle();
+	wp_scripts()->remove( $handle );
+	Core::instance()->register_admin_pages();
 	Core::instance()->enqueue_scripts( 'toplevel_page_' . $slug );
-	return implode( "\n", (array) wp_scripts()->get_data( 'wp-sockets-js', 'after' ) );
+	return implode( "\n", (array) wp_scripts()->get_data( $handle, 'after' ) );
 };
 check( 'the script is told the store', false !== strpos( $init( 'fx-own' ), '"store":"my_table"' ) && false !== strpos( $init( 'fx-off' ), '"store":"option"' ) );
 
@@ -66,7 +67,7 @@ $text = function ( $id, $extra = array() ) {
 	return $extra + array( 'id' => $id, 'type' => 'text' );
 };
 $page = function ( $slug, $sockets, $extra = array() ) {
-	wp_sockets_register_page( $slug, $extra + array( 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => $sockets ) );
+	fx_sockets()->register_page( $slug, $extra + array( 'page_title' => $slug, 'menu_title' => $slug, 'sockets' => $sockets ) );
 };
 $page(
 	'fx-read',
@@ -110,9 +111,9 @@ $defaults = array(
 	'flag'     => false,
 	7          => null,
 );
-check( 'nothing stored reads as the defaults', wp_sockets_get_settings( 'fx-read' ) === $defaults );
+check( 'nothing stored reads as the defaults', fx_sockets()->get_settings( 'fx-read' ) === $defaults );
 fx_seed( 'fx_read', 'corrupted' );
-check( 'so does a corrupted option', wp_sockets_get_settings( 'fx-read' ) === $defaults );
+check( 'so does a corrupted option', fx_sockets()->get_settings( 'fx-read' ) === $defaults );
 $accounts = array( array( 'name' => 'n', 'token' => 'T', 'keys' => array( array( 'pin' => 'P' ) ) ) );
 fx_seed(
 	'fx_read',
@@ -137,18 +138,18 @@ $expected = array(
 	'flag'     => true,
 	7          => 2,
 );
-check( 'values are typed, secrets included, undeclared keys left out', wp_sockets_get_settings( 'fx-read' ) === $expected );
-check( 'one field is read', 7 === wp_sockets_get_setting( 'fx-read', 'count', 'fb' ) && 'Hello' === wp_sockets_get_setting( 'fx-read', 'title', 'fb' ) && 2 === wp_sockets_get_setting( 'fx-read', '7' ) && wp_sockets_get_setting( 'fx-read', 'accounts' ) === $accounts );
-check( 'an unknown field gives the fallback', 'fb' === wp_sockets_get_setting( 'fx-read', 'legacy', 'fb' ) && null === wp_sockets_get_setting( 'fx-read', 'nope' ) );
-check( 'an unknown page gives nothing and the fallback', array() === wp_sockets_get_settings( 'fx-nope' ) && 'fb' === wp_sockets_get_setting( 'fx-nope', 'title', 'fb' ) );
+check( 'values are typed, secrets included, undeclared keys left out', fx_sockets()->get_settings( 'fx-read' ) === $expected );
+check( 'one field is read', 7 === fx_sockets()->get_setting( 'fx-read', 'count', 'fb' ) && 'Hello' === fx_sockets()->get_setting( 'fx-read', 'title', 'fb' ) && 2 === fx_sockets()->get_setting( 'fx-read', '7' ) && fx_sockets()->get_setting( 'fx-read', 'accounts' ) === $accounts );
+check( 'an unknown field gives the fallback', 'fb' === fx_sockets()->get_setting( 'fx-read', 'legacy', 'fb' ) && null === fx_sockets()->get_setting( 'fx-read', 'nope' ) );
+check( 'an unknown page gives nothing and the fallback', array() === fx_sockets()->get_settings( 'fx-nope' ) && 'fb' === fx_sockets()->get_setting( 'fx-nope', 'title', 'fb' ) );
 fx_seed( 'fx_read', array( 'count' => null ) );
-check( 'a cleared number is null, not the fallback', null === wp_sockets_get_setting( 'fx-read', 'count', 'fb' ) );
+check( 'a cleared number is null, not the fallback', null === fx_sockets()->get_setting( 'fx-read', 'count', 'fb' ) );
 delete_option( 'fx_read' );
 $got   = array();
 $count = $notices(
 	'fx-own',
 	function () use ( &$got ) {
-		$got = array( wp_sockets_get_settings( 'fx-own' ), wp_sockets_get_setting( 'fx-own', 'plain', 'fb' ) );
+		$got = array( fx_sockets()->get_settings( 'fx-own' ), fx_sockets()->get_setting( 'fx-own', 'plain', 'fb' ) );
 	}
 );
 check( 'a page with its own store cannot be read, which is reported', array( array(), 'fb' ) === $got && 2 === $count );
@@ -172,27 +173,27 @@ $page(
 	),
 	array( 'store' => 'x' )
 );
-check( 'valid values pass', true === wp_sockets_validate_settings( 'fx-help', array( 'title' => 'ok', 'count' => '5', 'on' => '1', 'rows' => array( array( 'name' => 'n' ) ), 'code' => 'a' ) ) && true === wp_sockets_validate_settings( 'fx-help', array() ) );
-$e       = wp_sockets_validate_settings( 'fx-help', array( 'title' => 'ok', 'count' => 99, 'on' => 'maybe', 'rows' => array( array( 'evil' => 1 ) ), 'code' => 'bad', 'nope' => 1 ) );
+check( 'valid values pass', true === fx_sockets()->validate_settings( 'fx-help', array( 'title' => 'ok', 'count' => '5', 'on' => '1', 'rows' => array( array( 'name' => 'n' ) ), 'code' => 'a' ) ) && true === fx_sockets()->validate_settings( 'fx-help', array() ) );
+$e       = fx_sockets()->validate_settings( 'fx-help', array( 'title' => 'ok', 'count' => 99, 'on' => 'maybe', 'rows' => array( array( 'evil' => 1 ) ), 'code' => 'bad', 'nope' => 1 ) );
 $refused = is_wp_error( $e ) ? $e->get_error_data()['fields'] ?? array() : array();
 check( 'every refused field is named', is_wp_error( $e ) && 'wp_sockets_invalid_value' === $e->get_error_code() && 400 === $e->get_error_data()['status'] && array( 'count', 'on', 'rows', 'code', 'nope' ) === array_keys( $refused ) );
 check( 'each with its reason', 'Bad code.' === ( $refused['code'] ?? '' ) && array_filter( $refused, 'is_string' ) === $refused && ! in_array( '', $refused, true ) );
-check( 'an unknown page never passes', is_wp_error( wp_sockets_validate_settings( 'fx-nope', array() ) ) );
+check( 'an unknown page never passes', is_wp_error( fx_sockets()->validate_settings( 'fx-nope', array() ) ) );
 $stored = array( 'count' => 4, 'legacy' => 'keep', 'title' => 'Old' );
-$clean  = wp_sockets_sanitize_settings( 'fx-help', array( 'title' => '<b>New</b>', 'count' => 99, 'on' => '1', 'rows' => array( array( 'name' => '<i>n</i>', 'qty' => '2', 'evil' => 1 ), 'x' ), 'code' => 'abc', 'nope' => 1 ), $stored );
+$clean  = fx_sockets()->sanitize_settings( 'fx-help', array( 'title' => '<b>New</b>', 'count' => 99, 'on' => '1', 'rows' => array( array( 'name' => '<i>n</i>', 'qty' => '2', 'evil' => 1 ), 'x' ), 'code' => 'abc', 'nope' => 1 ), $stored );
 check( 'valid fields are taken over in stored form, text as typed, an invalid one keeps its value, unknown keys are dropped', array( 'count' => 4, 'legacy' => 'keep', 'title' => '<b>New</b>', 'on' => true, 'rows' => array( array( 'name' => '<i>n</i>', 'qty' => 2 ) ), 'code' => 'ABC' ) === $clean );
-check( 'an invalid field with nothing stored is left out', array( 'on' => false ) === wp_sockets_sanitize_settings( 'fx-help', array( 'count' => 99, 'on' => '' ) ) );
-check( 'for an unknown page nothing incoming is let through', $stored === wp_sockets_sanitize_settings( 'fx-nope', array( 'title' => 'x' ), $stored ) );
+check( 'an invalid field with nothing stored is left out', array( 'on' => false ) === fx_sockets()->sanitize_settings( 'fx-help', array( 'count' => 99, 'on' => '' ) ) );
+check( 'for an unknown page nothing incoming is let through', $stored === fx_sockets()->sanitize_settings( 'fx-nope', array( 'title' => 'x' ), $stored ) );
 fx_seed( 'fx_basic_settings', array( 'count' => 9 ) );
-check( 'the helpers work for the option store and do not read it', true === wp_sockets_validate_settings( 'fx-basic', array( 'title' => 'T' ) ) && array( 'title' => 'T' ) === wp_sockets_sanitize_settings( 'fx-basic', array( 'title' => 'T', 'count' => 99 ) ) && array( 'count' => 9 ) === get_option( 'fx_basic_settings' ) );
+check( 'the helpers work for the option store and do not read it', true === fx_sockets()->validate_settings( 'fx-basic', array( 'title' => 'T' ) ) && array( 'title' => 'T' ) === fx_sockets()->sanitize_settings( 'fx-basic', array( 'title' => 'T', 'count' => 99 ) ) && array( 'count' => 9 ) === get_option( 'fx_basic_settings' ) );
 $same = array( 'code' => 'one' );
-check( 'two calls in a row clean alike', array( 'code' => 'ONE' ) === wp_sockets_sanitize_settings( 'fx-help', $same ) && array( 'code' => 'ONE' ) === wp_sockets_sanitize_settings( 'fx-help', $same ) );
+check( 'two calls in a row clean alike', array( 'code' => 'ONE' ) === fx_sockets()->sanitize_settings( 'fx-help', $same ) && array( 'code' => 'ONE' ) === fx_sockets()->sanitize_settings( 'fx-help', $same ) );
 $rows    = array( 'rows' => array( (object) array( 'name' => 'a', 'qty' => 1 ), array( 'name' => 'b' ) ) );
 $as_list = array( 'rows' => array( array( 'name' => 'a', 'qty' => 1 ), array( 'name' => 'b' ) ) );
-check( 'an object row is a row for both helpers', true === wp_sockets_validate_settings( 'fx-help', $rows ) && wp_sockets_sanitize_settings( 'fx-help', $rows ) === $as_list );
+check( 'an object row is a row for both helpers', true === fx_sockets()->validate_settings( 'fx-help', $rows ) && fx_sockets()->sanitize_settings( 'fx-help', $rows ) === $as_list );
 $page( 'fx-deep', array( array( 'id' => 'outer', 'type' => 'repeater', 'children' => array( array( 'id' => 'inner', 'type' => 'repeater', 'children' => array( $text( 'leaf' ) ) ) ) ) ), array( 'store' => 'x' ) );
 $deep = array( 'outer' => array( (object) array( 'inner' => array( (object) array( 'leaf' => 'l' ) ) ) ) );
-check( 'at any depth', true === wp_sockets_validate_settings( 'fx-deep', $deep ) && array( 'outer' => array( array( 'inner' => array( array( 'leaf' => 'l' ) ) ) ) ) === wp_sockets_sanitize_settings( 'fx-deep', $deep ) );
+check( 'at any depth', true === fx_sockets()->validate_settings( 'fx-deep', $deep ) && array( 'outer' => array( array( 'inner' => array( array( 'leaf' => 'l' ) ) ) ) ) === fx_sockets()->sanitize_settings( 'fx-deep', $deep ) );
 
 // Notices about a page's config.
 $page(
@@ -209,8 +210,8 @@ $page(
 );
 $before = count( $reported );
 for ( $i = 0; $i < 3; $i++ ) {
-	wp_sockets_get_setting( 'fx-notes', 'fine' );
-	wp_sockets_get_settings( 'fx-notes' );
+	fx_sockets()->get_setting( 'fx-notes', 'fine' );
+	fx_sockets()->get_settings( 'fx-notes' );
 }
 $told = array_slice( $reported, $before );
 $told = function ( ...$parts ) use ( $told ) {
@@ -240,34 +241,34 @@ $page(
 	)
 );
 $read_limits = function () {
-	wp_sockets_get_settings( 'fx-limits' );
-	wp_sockets_get_settings( 'fx-limits' );
+	fx_sockets()->get_settings( 'fx-limits' );
+	fx_sockets()->get_settings( 'fx-limits' );
 };
 $before = count( $reported );
 $read_limits();
 $said = array_map( 'html_entity_decode', array_slice( $reported, $before ) );
 check( 'a custom type may use those keys for its own control', array() === array_filter( $said, function ( $m ) { return false !== strpos( $m, '"slider"' ); } ) );
 check( 'limits beside a schema are reported once, for that field only', 1 === count( $said ) && false !== strpos( $said[0], '"both"' ) && false !== strpos( $said[0], ': min, maxLength.' ) );
-check( 'and the schema wins', true === wp_sockets_validate_settings( 'fx-limits', array( 'both' => 'longer' ) ) && is_wp_error( wp_sockets_validate_settings( 'fx-limits', array( 'only_limit' => 'longer' ) ) ) );
+check( 'and the schema wins', true === fx_sockets()->validate_settings( 'fx-limits', array( 'both' => 'longer' ) ) && is_wp_error( fx_sockets()->validate_settings( 'fx-limits', array( 'only_limit' => 'longer' ) ) ) );
 $page( 'fx-notes-b', array( array( 'type' => 'text' ), $text( 'twice' ), $text( 'twice' ) ) );
 $read_b = function () {
-	wp_sockets_get_settings( 'fx-notes-b' );
+	fx_sockets()->get_settings( 'fx-notes-b' );
 };
 check( 'the same mistake on another page is reported too', 2 === $notices( 'fx-notes-b', $read_b ) && 0 === $notices( 'fx-notes-b', $read_b ) );
 $read_own = function () {
-	wp_sockets_get_settings( 'fx-own' );
+	fx_sockets()->get_settings( 'fx-own' );
 };
 check( 'reading a page with its own store again adds no notice', 0 === $notices( 'fx-own', $read_own ) );
 
 // Pages that share an option id but not a store.
 $register = function ( $slugs ) {
-	$only = function ( $pages ) use ( $slugs ) {
-		return array_intersect_key( $pages, array_flip( $slugs ) );
-	};
-	add_filter( 'wp_sockets_pages', $only );
-	Core::instance()->register_settings();
-	Core::instance()->register_settings();
-	remove_filter( 'wp_sockets_pages', $only );
+	fx_only_pages(
+		$slugs,
+		function () {
+			Core::instance()->register_settings();
+			Core::instance()->register_settings();
+		}
+	);
 };
 $page( 'fx-mix-a', array( $text( 'a' ) ), array( 'id' => 'fx_mix' ) );
 $page( 'fx-mix-b', array( $text( 'b' ) ), array( 'id' => 'fx_mix', 'store' => 'x' ) );

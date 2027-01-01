@@ -55,6 +55,53 @@ In your PHP configuration:
 ]
 ```
 
+### Loading your script
+
+Your script must load after the package's script. The package's script handle carries its version, so do not write the handle in your code: `script_handle()` returns it. Here `my_plugin_sockets()` returns the package's object, as shown in [Usage](README.md#usage).
+
+```php
+add_action( 'admin_enqueue_scripts', function ( $hook ) {
+    // The package loads its script only on the screen of the page: 'toplevel_page_' and the slug.
+    if ( 'toplevel_page_my-plugin-settings' !== $hook ) {
+        return;
+    }
+
+    wp_enqueue_script(
+        'my-plugin-sockets',
+        plugins_url( 'build/sockets.js', __FILE__ ),
+        [ my_plugin_sockets()->script_handle(), 'wp-hooks', 'wp-components' ],
+        '1.0.0',
+        true
+    );
+} );
+```
+
+### Loading your script on a page of another plugin
+
+To add a socket type to a page of another plugin, you need a field of that type on the page (see [Changing a page of another plugin](#changing-a-page-of-another-plugin)) and a script that renders it. You cannot use `script_handle()` of your own copy of the package: the other plugin may run on another version, with another handle. There are two ways.
+
+**Depend on `wp-hooks` only**, and call `addFilter()` directly when your script runs, not inside an event handler. The package builds the screen when the DOM is ready, so a normal script of the page has run by then, whether it comes before or after the package's. Do not load it with `async`.
+
+```php
+add_action( 'admin_enqueue_scripts', function ( $hook ) {
+    if ( 'toplevel_page_their-plugin-settings' !== $hook ) {
+        return;
+    }
+
+    wp_enqueue_script(
+        'my-addon-sockets',
+        plugins_url( 'build/sockets.js', __FILE__ ),
+        [ 'wp-hooks', 'wp-components' ],
+        '1.0.0',
+        true
+    );
+} );
+```
+
+**Or ask that plugin for its object.** If it offers a function that returns the object of its copy, use that object's `script_handle()` as a dependency.
+
+The `{appId}` in the filter's name is the option id of that page: its `id`, or its slug if it has none.
+
 ## 2. Data Helpers
 
 Data Helpers manage how data is fetched and saved. By default, the library uses `useOptionDataHelper` which saves to the WordPress Options API. You can override this to save to User Meta, Custom Tables, or external APIs.
@@ -131,16 +178,40 @@ A socket of a custom type is one field, also when it has `children`. The package
 
 ### Filters
 
-Add these before abilities are first used, for example when your plugin loads.
+Add these before abilities are first used, for example when your plugin loads. The exception is `wp_sockets_page_config_{slug}`: add it before `init` priority 100.
 
 | Filter | Arguments | Default | Use |
 |---|---|---|---|
 | `wp_sockets_abilities_enabled` | `$enabled`, `$page_slug`, `$config` | The page's config | Switch a page's abilities off. It cannot switch them on for a page without `abilities`. |
 | `wp_sockets_history_limit` | `$limit`, `$option_name`, `$page_slug` | `10` | Number of changes kept for undo, per page. `0` keeps none. |
 | `wp_sockets_repeater_max_rows` | `$max`, `$field_id` | `100` | Most rows a repeater accepts. |
+| `wp_sockets_page_config_{slug}` | `$config` | None | Change one page, for example add a field to it. `{slug}` is the page's slug. |
 
 ```php
 add_filter( 'wp_sockets_abilities_enabled', function ( $enabled, $page_slug ) {
     return 'my-plugin-settings' === $page_slug ? false : $enabled;
 }, 10, 2 );
 ```
+
+### Changing a page of another plugin
+
+The filter `wp_sockets_page_config_{slug}` receives the config of one page and returns it. It works for any page, with or without abilities. This example adds a field to the page `my-plugin-settings`:
+
+```php
+add_filter( 'wp_sockets_page_config_my-plugin-settings', function ( $config ) {
+    $config['sockets'][] = [
+        'id'      => 'my_addon_note',
+        'type'    => 'text',
+        'label'   => 'Note',
+        'default' => '',
+    ];
+
+    return $config;
+} );
+```
+
+Add your callback before `init` priority 100, when the package registers the settings: otherwise your change comes too late for the rules that saves are checked with. The filter is applied every time the package reads its pages, so a callback runs several times in a request. It should only change the config it receives. A return that is not an array is ignored, and the page keeps its config.
+
+A callback may read settings through the package's object. While a callback runs, every page of that copy of the package is read without this filter. So the callback sees its own page, and the plugin's other pages, without the changes that callbacks make. A field that another callback adds, for example, is not there.
+
+If two plugins ship different versions of the package and each has a page with the same slug, the callback is applied to both pages. See [Two plugins, two versions](README.md#two-plugins-two-versions).

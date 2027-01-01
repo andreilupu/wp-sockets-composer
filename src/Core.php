@@ -2,11 +2,11 @@
 /**
  * WP Sockets Core Class
  *
- * @package WPSockets\Core
+ * @package WPSockets
  * @since   1.0.0
  */
 
-namespace WPSockets\Core;
+namespace WPSockets\V0_2_0_alpha_1_dev;
 
 /**
  * Class Core
@@ -25,8 +25,6 @@ class Core {
 	 */
 	protected static $instance = null;
 
-
-
 	/**
 	 * Registered pages.
 	 *
@@ -35,11 +33,39 @@ class Core {
 	protected $pages = array();
 
 	/**
-	 * Custom assets URL.
+	 * Whether a page config filter of this copy is running now.
 	 *
-	 * @var string
+	 * @var bool
 	 */
-	protected $assets_url;
+	private $filtering = false;
+
+	/**
+	 * Options this copy registered as settings, as keys.
+	 *
+	 * @var array
+	 */
+	private $registered_options = array();
+
+	/**
+	 * Slugs of the pages refused because another copy has their option, as keys.
+	 *
+	 * @var array
+	 */
+	private $refused = array();
+
+	/**
+	 * Slugs this copy added a menu page for, as keys.
+	 *
+	 * @var array
+	 */
+	private $screens = array();
+
+	/**
+	 * Slugs of the pages without a screen, because they would save into another copy's option, as keys.
+	 *
+	 * @var array
+	 */
+	private $screenless = array();
 
 	/**
 	 * Main Core Instance.
@@ -53,16 +79,6 @@ class Core {
 			self::$instance = new self();
 		}
 		return self::$instance;
-	}
-
-	/**
-	 * Set a custom URL for the assets directory.
-	 * Useful when the library is symlinked or plugins_url() fails.
-	 *
-	 * @param string $url The URL to the assets directory.
-	 */
-	public function set_assets_url( $url ) {
-		$this->assets_url = rtrim( $url, '/' );
 	}
 
 	/**
@@ -98,26 +114,110 @@ class Core {
 			error_log( 'WP Sockets: Invalid page configuration for slug: ' . sanitize_key( $slug ) );
 			return;
 		}
+		unset( $this->refused[ $slug ], $this->screenless[ $slug ] );
 		$this->pages[ $slug ] = $config;
+
+		// Once a copy has registered its settings, this page's option may be one of them.
+		if ( in_array( 'wp_sockets', array_column( get_registered_settings(), 'group' ), true ) ) {
+			$page = $this->get_pages()[ $slug ];
+			if ( 'option' === Fields::store( $page ) && $this->refuse_taken_option( Fields::option_name( (string) $slug, $page ), array( $slug ) ) ) {
+				return;
+			}
+			$this->close_unsafe_screen( (string) $slug, $page );
+		}
+
 		Abilities::report_late( (string) $slug, $config );
 	}
 
 	/**
-	 * Get all registered pages.
+	 * Refuse pages whose option is a setting of another copy: neither copy knows the other's fields.
+	 *
+	 * @param string $option_name The option the pages store in.
+	 * @param array  $slugs       Slugs of the pages.
+	 * @return bool Whether they were refused.
+	 */
+	private function refuse_taken_option( string $option_name, array $slugs ): bool {
+		if ( ! $this->is_taken( $option_name ) ) {
+			return false;
+		}
+
+		foreach ( $slugs as $slug ) {
+			$this->refused[ $slug ] = true;
+			Fields::notice( sprintf( 'Page "%1$s" was refused: the option "%2$s" already belongs to a page of another version of WP Sockets.', $slug, $option_name ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Give a page with a store of its own no screen if its option id is a setting of another copy.
+	 *
+	 * The bundled script saves under the option id whatever the store.
+	 *
+	 * @param string $slug   Page slug.
+	 * @param array  $config Page config.
+	 */
+	private function close_unsafe_screen( string $slug, array $config ): void {
+		$option_name = Fields::option_name( $slug, $config );
+		if ( 'option' === Fields::store( $config ) || ! $this->is_taken( $option_name ) ) {
+			return;
+		}
+
+		$this->screenless[ $slug ] = true;
+		Fields::notice( sprintf( 'Page "%1$s" has no screen: its option id "%2$s" already belongs to a page of another version of WP Sockets, and the screen would save into it.', $slug, $option_name ) );
+	}
+
+	/**
+	 * Whether an option is a setting that another copy registered.
+	 *
+	 * @param string $option_name Option name.
+	 * @return bool
+	 */
+	private function is_taken( string $option_name ): bool {
+		return ! isset( $this->registered_options[ $option_name ] ) && 'wp_sockets' === ( get_registered_settings()[ $option_name ]['group'] ?? null );
+	}
+
+	/**
+	 * Get all registered pages, each one filtered. A page refused for its option is not one of them.
 	 *
 	 * @return array
 	 */
 	public function get_pages() {
-		return apply_filters( 'wp_sockets_pages', $this->pages );
+		$registered = array_diff_key( $this->pages, $this->refused );
+
+		// A callback that reads the pages would otherwise run the callbacks again, without end.
+		if ( $this->filtering ) {
+			return $registered;
+		}
+
+		$pages           = array();
+		$this->filtering = true;
+		try {
+			foreach ( $registered as $slug => $config ) {
+				/**
+				 * Filter the config of one page, each time the pages are read.
+				 *
+				 * Inside a callback of this filter every page of this copy is read unfiltered.
+				 *
+				 * @param array $config The page's config. A return that is not an array is ignored.
+				 */
+				$filtered       = apply_filters( "wp_sockets_page_config_{$slug}", $config );
+				$pages[ $slug ] = is_array( $filtered ) ? $filtered : $config;
+			}
+		} finally {
+			$this->filtering = false;
+		}
+		return $pages;
 	}
 
 	/**
-	 * Register settings for the admin pages.
+	 * Register settings for the admin pages, except those refused for their option.
 	 */
 	public function register_settings() {
 		$options = array();
 		$stores  = array();
-		foreach ( $this->get_pages() as $page_slug => $config ) {
+		$pages   = $this->get_pages();
+		foreach ( $pages as $page_slug => $config ) {
 			// If the page has a specific setting ID, use it. Otherwise use the page slug.
 			$option_name = $config['id'] ?? $page_slug;
 			$store       = Fields::store( $config );
@@ -130,12 +230,18 @@ class Core {
 
 			// Saving is up to the developer's own store.
 			if ( 'option' === $store ) {
-				$options[ $option_name ][] = $config;
+				$options[ $option_name ][ $page_slug ] = $config;
 			}
 		}
 
 		// Once per option: a second sanitizer would not know the fields of the other pages sharing it.
 		foreach ( $options as $option_name => $configs ) {
+			if ( $this->refuse_taken_option( (string) $option_name, array_keys( $configs ) ) ) {
+				continue;
+			}
+			$this->registered_options[ $option_name ] = true;
+
+			$configs = array_values( $configs );
 			register_setting(
 				// Not a group of core's: saving one of its screens empties every option of the group it did not send.
 				'wp_sockets',
@@ -156,15 +262,35 @@ class Core {
 				)
 			);
 		}
+
+		// Only now are this copy's own options known.
+		foreach ( $pages as $page_slug => $config ) {
+			$this->close_unsafe_screen( (string) $page_slug, $config );
+		}
 	}
 
 	/**
 	 * Register admin pages based on the configuration.
+	 *
+	 * A page whose slug is an admin page already gets no screen, nor does one that would save into
+	 * another copy's option. The rest of such a page stays.
 	 */
 	public function register_admin_pages() {
 		$pages = $this->get_pages();
 
 		foreach ( $pages as $page_slug => $config ) {
+			// Again: a copy that came later may have registered the option since.
+			$this->close_unsafe_screen( (string) $page_slug, $config );
+			if ( isset( $this->screenless[ $page_slug ] ) ) {
+				continue;
+			}
+
+			if ( ! isset( $this->screens[ $page_slug ] ) && isset( $GLOBALS['admin_page_hooks'][ $page_slug ] ) ) {
+				Fields::notice( sprintf( 'Page "%s" has no settings screen: another plugin already has an admin page with this slug.', $page_slug ) );
+				continue;
+			}
+			$this->screens[ $page_slug ] = true;
+
 			$capability = $config['capability'] ?? 'manage_options';
 
 			add_menu_page(
@@ -180,12 +306,12 @@ class Core {
 	}
 
 	/**
-	 * Enqueue the necessary scripts and styles.
+	 * Enqueue the necessary scripts and styles, on a screen this copy built.
 	 *
 	 * @param string $hook The current admin page hook.
 	 */
 	public function enqueue_scripts( $hook ) {
-		$pages               = $this->get_pages();
+		$pages               = array_diff_key( array_intersect_key( $this->get_pages(), $this->screens ), $this->screenless );
 		$current_page_slug   = null;
 		$current_page_config = null;
 
@@ -206,12 +332,13 @@ class Core {
 
 		// Determine the assets URL with filter support per page.
 		// Priority:
-		// 1. Filter: wp_sockets_assets_url_{$page_slug}
-		// 2. Custom URL set via set_assets_url()
-		// 3. Default: plugins_url() relative to this file
-		// 3. Default: Detect URL based on file path relative to content directory.
-		if ( $this->assets_url ) {
-			$default_assets_url = $this->assets_url;
+		// 1. Filter: wp_sockets_assets_url_{$option_name}
+		// 2. The page's own `assets_url`, if it is a non-empty string
+		// 3. Default: the URL of this copy's folder inside the content directory
+		// 4. Outside the content directory: plugins_url() relative to this file.
+		$page_assets_url = $current_page_config['assets_url'] ?? '';
+		if ( is_string( $page_assets_url ) && '' !== $page_assets_url ) {
+			$default_assets_url = untrailingslashit( $page_assets_url );
 		} else {
 			$assets_dir  = dirname( __DIR__ ) . '/assets';
 			$content_dir = wp_normalize_path( WP_CONTENT_DIR );
@@ -242,7 +369,7 @@ class Core {
 		$js_url = trailingslashit( $assets_url ) . 'index.js';
 
 		wp_enqueue_script(
-			'wp-sockets-js',
+			Sockets::instance()->script_handle(),
 			$js_url,
 			$asset_file['dependencies'],
 			$asset_file['version'],
@@ -265,7 +392,7 @@ class Core {
 
 		// Use wp.domReady to ensure the DOM is fully loaded before mounting React.
 		wp_add_inline_script(
-			'wp-sockets-js',
+			Sockets::instance()->script_handle(),
 			sprintf(
 				'wp.domReady( function() { window.WPSockets.createSocketsWpRoot( "%s", %s ); } );',
 				esc_js( $option_name ),
@@ -277,7 +404,7 @@ class Core {
 			$css_url = trailingslashit( $assets_url ) . 'index.css';
 
 			wp_enqueue_style(
-				'wp-sockets-css',
+				'wp-sockets-css-' . Sockets::VERSION,
 				$css_url,
 				array( 'wp-components' ), // Depend on WordPress components styles.
 				$asset_file['version']

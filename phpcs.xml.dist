@@ -4,6 +4,9 @@
 
 	<!-- Check all PHP files -->
 	<file>./src</file>
+	<file>./wp-sockets.php</file>
+	<file>./scripts</file>
+	<arg name="extensions" value="php"/>
 
 	<!-- Exclude vendor directory -->
 	<exclude-pattern>*/vendor/*</exclude-pattern>
@@ -30,6 +33,17 @@
 				<element value="error_log"/>
 			</property>
 		</properties>
+	</rule>
+
+	<!-- Command-line scripts print to the terminal, write files and call git. -->
+	<rule ref="WordPress.WP.AlternativeFunctions">
+		<exclude-pattern>*/scripts/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.Security.EscapeOutput">
+		<exclude-pattern>*/scripts/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.PHP.DiscouragedPHPFunctions.system_calls_exec">
+		<exclude-pattern>*/scripts/*</exclude-pattern>
 	</rule>
 
 	<!-- Set minimum supported WP version -->

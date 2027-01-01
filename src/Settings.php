@@ -2,10 +2,10 @@
 /**
  * Validation of normal saves, and the standard form of a page's values.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
-namespace WPSockets\Core;
+namespace WPSockets\V0_2_0_alpha_1_dev;
 
 /**
  * Class Settings
@@ -14,7 +14,7 @@ namespace WPSockets\Core;
  * what cannot be stored keeps its stored value.
  * It acts only on saves through the REST settings endpoint: a plugin's own
  * update_option() calls pass through.
- * The functions a plugin calls itself, in functions.php, use the same rules.
+ * The methods a plugin calls itself, in Sockets, use the same rules.
  */
 class Settings {
 
