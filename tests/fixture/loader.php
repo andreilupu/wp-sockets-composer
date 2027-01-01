@@ -15,6 +15,9 @@
  * With `with-trio` there is no rival: after `main` come `middle`, on another version, and `last`, on
  * the version of `main`.
  *
+ * With `with-late` the only other plugin is `late`, on the version of `main`, whose first page comes
+ * just before `main` registers its settings.
+ *
  * @package WPSockets
  */
 
@@ -58,6 +61,8 @@ if ( $GLOBALS['fx_early'] ) {
 $fx_plugins = $GLOBALS['fx_other_first'] ? array( $GLOBALS['fx_rival'], 'main' ) : array( 'main', $GLOBALS['fx_rival'] );
 if ( in_array( 'with-trio', $fx_args, true ) ) {
 	$fx_plugins = array( 'main', 'middle', 'last' );
+} elseif ( in_array( 'with-late', $fx_args, true ) ) {
+	$fx_plugins = array( 'main', 'late' );
 }
 foreach ( $fx_plugins as $fx_plugin ) {
 	require WP_CONTENT_DIR . '/wp-sockets-pkg/tests/fixture/' . $fx_plugin . '/plugin.php';

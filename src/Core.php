@@ -92,6 +92,8 @@ class Core {
 		// Hook to init (not admin_init) so settings are registered for REST API.
 		// Use high priority to ensure all pages are registered first.
 		add_action( 'init', array( $this, 'register_settings' ), 100 );
+		// Early, so that code on this hook does not read a page that is about to be refused.
+		add_action( 'wp_loaded', array( $this, 'refuse_taken_options' ), 0 );
 		// Saves are sanitized only while the settings endpoint handles them.
 		add_filter( 'rest_request_before_callbacks', array( Settings::class, 'open_request' ), 10, 3 );
 		add_filter( 'rest_request_after_callbacks', array( Settings::class, 'close_request' ), 10, 3 );
@@ -268,6 +270,21 @@ class Core {
 		// Only now are this plugin's own options known.
 		foreach ( $pages as $page_slug => $config ) {
 			$this->close_unsafe_screen( (string) $page_slug, $config );
+		}
+	}
+
+	/**
+	 * Refuse the pages whose option became a setting of another plugin after they were registered.
+	 * Hooked on wp_loaded, when every plugin has registered its settings.
+	 *
+	 * A page registered on `init` at priority 100 can come before the settings of another plugin.
+	 * A page with a store of its own needs no second look here: building the menu takes one.
+	 */
+	public function refuse_taken_options() {
+		foreach ( $this->get_pages() as $page_slug => $config ) {
+			if ( 'option' === Fields::store( $config ) ) {
+				$this->refuse_taken_option( Fields::option_name( (string) $page_slug, $config ), array( $page_slug ) );
+			}
 		}
 	}
 

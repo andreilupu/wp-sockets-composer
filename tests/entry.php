@@ -210,6 +210,12 @@ $p = fx_require_from( WP_PLUGIN_DIR . '/fx-plugin/fx-plugin.php', $entry );
 check( 'the files of one plugin folder share an object, and a plugin in one file has its own', $p === fx_require_from( WP_PLUGIN_DIR . '/fx-plugin/inc/deep/load.php', $second ) && $p !== fx_require_from( WP_PLUGIN_DIR . '/fx-single.php', $entry ) && ! file_exists( WP_PLUGIN_DIR . '/fx-plugin' ) );
 exec( PHP_BINARY . ' -d display_errors=1 ' . escapeshellarg( $entry ) . ' 2>&1', $output, $code );
 check( 'opened on its own, without WordPress, the entry file prints nothing', 0 === $code && array() === $output );
+// The second caller is not a file, so it stands for the package folder.
+$script = $tmp . '-no-wp.php';
+file_put_contents( $script, '<?php $entry = ' . var_export( $entry, true ) . '; $api = require $entry; echo $api->version(), " ", var_export( $api === eval( "return require \$entry;" ), true );' );
+exec( PHP_BINARY . ' -d display_errors=1 ' . escapeshellarg( $script ) . ' 2>&1', $said, $code );
+unlink( $script );
+check( 'without WordPress a file that requires it gets the object of the package folder', 0 === $code && array( Sockets::VERSION . ' true' ) === $said );
 
 // Their pages are apart, also under one slug.
 foreach ( array( 'a' => $a, 'b' => $b ) as $name => $object ) {

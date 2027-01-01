@@ -137,7 +137,10 @@ $twin = 'Page "fx-twin" of "' . $label( $lose ) . '" has no settings screen: ano
 check( 'a slug that is an admin page already is refused with one notice naming it', 1 === count( preg_grep( '/"fx-twin"/', $built ) ) && in_array( $twin, $built, true ) && 1 === $menus['fx-twin'] );
 check( 'the same slug and the same option is the option notice only', array() === preg_grep( '/"fx-both/', $built ) && 1 === $menus['fx-both'] && array( $win->script_handle() ) === $enqueued( $win, 'fx-both' ) && array() === $enqueued( $lose, 'fx-both' ) );
 check( 'a page refused for its option has no menu entry either', ! isset( $menus[ 'fx-claim-' . $l ] ) && 1 === $menus[ 'fx-claim-' . $w ] );
-check( 'only the first plugin serves that screen', array( $win->script_handle() ) === $enqueued( $win, 'fx-twin' ) && array() === $enqueued( $lose, 'fx-twin' ) && array() === $enqueued( $lose, 'fx-claim-' . $l ) );
+$starts = function ( $api, string $option ) {
+	return false !== strpos( implode( '', (array) wp_scripts()->get_data( $api->script_handle(), 'after' ) ), 'createSocketsWpRoot( "' . $option . '"' );
+};
+check( 'only the first plugin serves that screen, which starts on its option', array( $win->script_handle() ) === $enqueued( $win, 'fx-twin' ) && $starts( $win, 'fx_twin_' . $w ) && array() === $enqueued( $lose, 'fx-twin' ) && array() === $enqueued( $lose, 'fx-claim-' . $l ) );
 check( 'a page refused for its slug alone keeps its setting and its abilities, and each ability reads the page of its own plugin', isset( $registered['fx_twin_main'], $registered['fx_twin_other'] ) && array( 'a' => 'main' ) === wp_get_ability( 'fx-twin-main/get-settings' )->execute( array() )['values'] && array( 'a' => 'other' ) === wp_get_ability( 'fx-twin-other/get-settings' )->execute( array() )['values'] );
 check( 'ability names go to the plugin that came first, and the later page keeps its setting and its screen', 'fx-name-' . $w === wp_get_ability( 'fx-name/get-settings' )->get_meta()['wp_sockets_page'] && isset( $registered['fx_name_main'], $registered['fx_name_other'] ) && 1 === $menus[ 'fx-name-' . $l ] && array( $lose->script_handle() ) === $enqueued( $lose, 'fx-name-' . $l ) );
 $before = count( $GLOBALS['fx_log'] );

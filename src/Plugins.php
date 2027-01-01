@@ -43,13 +43,13 @@ class Plugins {
 	 * The plugin, must-use plugin or theme a file belongs to.
 	 *
 	 * @param string        $file         Calling file, as PHP reports it.
-	 * @param string        $package      Folder of the package copy, the owner when there is no calling file.
+	 * @param string        $package      Folder of the package copy, the owner when there is no calling file or no WordPress.
 	 * @param string[]|null $plugin_roots Plugin folders. Defaults to those of WordPress.
 	 * @return string Absolute path with forward slashes and no trailing slash.
 	 */
 	public static function owner_of( string $file, string $package, ?array $plugin_roots = null ): string {
-		// The entry file can be opened without WordPress, so no WordPress function here.
-		if ( ! is_file( $file ) ) {
+		// The entry file can be required without WordPress, which has no plugin folders to look in.
+		if ( ! is_file( $file ) || ! function_exists( 'wp_normalize_path' ) || ! defined( 'WP_PLUGIN_DIR' ) ) {
 			return str_replace( '\\', '/', $package );
 		}
 		$file = self::named_path( wp_normalize_path( $file ) );

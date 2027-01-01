@@ -77,12 +77,19 @@ function fx_require_from( string $file, string $entry ): object {
 	if ( $made ) {
 		mkdir( $made[0], 0777, true );
 	}
+	$remove = function () use ( $file, $made ) {
+		if ( is_file( $file ) ) {
+			unlink( $file );
+			array_map( 'rmdir', $made );
+		}
+	};
+	// An exit, or a fatal error that PHP does not throw, skips the `finally`.
+	register_shutdown_function( $remove );
 	file_put_contents( $file, '<?php return require $entry;' );
 	try {
 		return require $file;
 	} finally {
-		unlink( $file );
-		array_map( 'rmdir', $made );
+		$remove();
 	}
 }
 
