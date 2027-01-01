@@ -44,9 +44,9 @@ Change the first path if you copied the folder somewhere else.
 
 The second path is only for a site whose plugins are themselves installed by Composer. There the package sits in the site's `vendor` folder, not in your plugin's. Composer installs one version for the whole site, so every plugin on that site runs that one version, and the [isolation between versions](#two-plugins-two-versions) does not apply. Each plugin still has its own pages.
 
-Use `require`, never `require_once`. PHP's `require_once` returns the object only the first time the file is loaded, and `true` after that. Another file of your plugin may have loaded it before. Requiring the file more than once is safe: every file of your plugin gets the same object, the one of your plugin.
+Use `require`, never `require_once`. PHP's `require_once` returns the object only the first time the file is loaded, and `true` after that. Another file of your plugin may have loaded it before. Requiring the file more than once is safe: every file of your plugin gets the same object, the one of your plugin. The exception is a plugin or theme that WordPress does not find in its own folders, such as a linked theme: [see below](#two-plugins-two-versions).
 
-The `require` must be in a file of the plugin itself, as in the function above. The package knows whose pages they are by the file that holds the `require`.
+The `require` must be in a file of the plugin itself, as in the function above. The package knows whose pages they are by the file that holds the `require`. Code that is not in a file, such as code run by `wp eval` or another `eval()`, is a caller of its own: its object does not have your plugin's pages.
 
 In the examples below, `$sockets` is this object.
 
@@ -196,7 +196,7 @@ A stored value that cannot be read back in schema form, because `prepare_callbac
 - A reset skips fields that already read as their default: it neither rewrites their stored value nor adds defaults for fields never saved.
 - The last 10 changes of each page are kept, also when pages share an option id (filter: `wp_sockets_history_limit`).
 
-Two pages may share one option id: each page's abilities and undo history cover that page's fields only.
+Two pages of one plugin may share one option id: each page's abilities and undo history cover that page's fields only.
 
 ### Security
 
@@ -292,7 +292,7 @@ $sockets->register_page( 'my-plugin-settings', [
 
 For such a page the package registers no setting, no sanitizer and no abilities. Setting `abilities` on it is reported with `_doing_it_wrong()`. The value is passed to the script as `store`. The script bundled with this version does not use it yet: it saves through `/wp/v2/settings` whatever the `store`, and the page's option is not registered there, unless another page shares it. So the screen of such a page cannot save until its script comes with your own store.
 
-Do not share an option id between pages with different stores. If another page with the same id uses the `option` store, the option is registered for that page. The fields of the page with its own store can then be written through `/wp/v2/settings` too, unchecked, as keys that no field declares. This is reported with `_doing_it_wrong()`.
+Do not share an option id between pages with different stores. If another page of your plugin with the same id uses the `option` store, the option is registered for that page. The fields of the page with its own store can then be written through `/wp/v2/settings` too, unchecked, as keys that no field declares. This is reported with `_doing_it_wrong()`.
 
 ### Reading settings
 
@@ -339,7 +339,7 @@ This holds from 0.2.0-alpha.1 on. Releases before it are not isolated from each 
 
 Two plugins that ship the same version share one copy. Its code comes from the plugin that loads first. If the other plugin uses Composer's autoloader, classes loaded later can come from that plugin's folder instead: for a tagged release this is the same code. Each plugin still has its own object and its own pages.
 
-A plugin's object reaches only that plugin's pages. For a page of another plugin, `get_settings()` returns an empty array and `validate_settings()` an error, as for a page that does not exist.
+A plugin's object reaches only that plugin's pages. For a page of another plugin, `get_settings()` returns an empty array and `validate_settings()` an error, as for a page that does not exist. So an add-on cannot read the page of the plugin it extends through its own object: use the object of that plugin, or `get_option()`.
 
 What happens when two plugins claim the same thing does not depend on their versions:
 
@@ -360,7 +360,9 @@ Isolation has costs:
 - Several versions of the package may be loaded in one request.
 - It holds for tagged releases only. Two plugins that install `dev-main` at different commits may carry the same version, and then both run on the code of whichever loads first.
 - Several plugins that load the package through one shared file outside their own folders count as one plugin, and replace each other's pages. Put the `require` in a file of each plugin.
-- A linked plugin folder that WordPress does not know as a plugin counts as the folder of the file that holds the `require`. Files in different subfolders would then be different plugins, so keep the `require` in one file.
+- A plugin or theme that WordPress does not find in its plugins, must-use plugins or theme folders is known by the folder of the file that holds the `require`. This applies to a linked plugin folder that WordPress does not know as a plugin, to a linked theme folder, and to a plugin that lives outside those folders. Files in different subfolders would then be different plugins, so keep the `require` in one file. Single-file plugins side by side in one such folder count as one plugin.
+- Two plugins on one version whose folders have the same name, for example one in the plugins folder and one in the must-use plugins folder, have the same name in notices. If both lose the same page for the same reason, it is reported once.
+- Two plugins that both register a page too late to get a setting, on one option that is nobody's setting, are both accepted without a notice. Neither has a setting for the other to be checked against, on `wp_loaded` either. Both pages then use that one option. See [below](#when-two-plugins-claim-the-same-option-or-slug) for when a page is late.
 
 ### When two plugins claim the same option or slug
 
@@ -370,9 +372,11 @@ One plugin does not know the fields of another, so two plugins cannot share an o
 
 **A page with a [store of its own](#the-store-setting) whose option id is a setting of another plugin.** It has no screen: no menu entry and no script. The bundled script saves under the option id whatever the `store`, so the screen would save into the other plugin's option. There is one notice, which names the page, its plugin and the option. This applies whichever plugin came first. The page is not refused: it stays a page, and `validate_settings()` and `sanitize_settings()` keep working. Give it an option id of its own.
 
-Settings are registered on `init`, at priority 100, so register your pages before that. A page registered later is checked when `register_page()` runs. It is decided at that moment: if a [`wp_sockets_page_config_{slug}`](EXTENSIBILITY.md#changing-a-page-of-another-plugin) filter added afterwards moves its `id` onto another plugin's option, it is not checked again. Registering the same slug again with an option that is free makes it a page again.
+Settings are registered on `init`, at priority 100, so register your pages before that. A page registered later is checked when `register_page()` runs. Every page that stores in an option is checked once more on `wp_loaded`, when all plugins have registered their settings: a page registered on `init` at priority 100 can come before the settings of another plugin, and is then refused on `wp_loaded`. After that it is decided: if a [`wp_sockets_page_config_{slug}`](EXTENSIBILITY.md#changing-a-page-of-another-plugin) filter added afterwards moves its `id` onto another plugin's option, it is not checked again. Registering the same slug again with an option that is free makes it a page again.
 
 A page registered this late gets no setting of its own. Unless its option is already registered by the same plugin, its screen cannot save. A page registered after the admin menu was built, on `admin_menu` at priority 10, has no screen at all: no menu entry and no script.
+
+Do not register your first page while WordPress initialises abilities, inside `wp_abilities_api_categories_init` or `wp_abilities_api_init`. Your plugin may then get no abilities, and the message may be WordPress's own, that the ability category is not registered, instead of the package's notice. Register pages on `init` or earlier.
 
 For a page refused because of its option, the plugin's own code sees this:
 
@@ -444,6 +448,8 @@ The copies do not follow your changes. After a change to the package, run `php t
 `tests/versions.php` puts two plugins side by side and is run twelve times: against another version, against the same version from the same folder (`with-second`) and against the same version from a folder of its own (`with-third`), each in both load orders (`other-first` loads the rival plugin first) and each with and without the abilities listed before the settings are registered (`early-abilities`).
 
 `tests/order.php` puts three plugins on two versions side by side, and needs the argument `with-trio`. It is run twice, with and without `early-abilities`.
+
+`tests/window.php` registers the first page of one plugin just before another plugin registers its settings, and needs the argument `with-late`. It is run once.
 
 The WordPress version is `core` in `.wp-env.json`; run `wp-env start --update` after changing it.
 

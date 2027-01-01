@@ -193,6 +193,8 @@ add_filter( 'wp_sockets_abilities_enabled', function ( $enabled, $page_slug ) {
 }, 10, 2 );
 ```
 
+Like the page config filter, `wp_sockets_abilities_enabled` is applied to the pages of every plugin that have that slug.
+
 ### Changing a page of another plugin
 
 The filter `wp_sockets_page_config_{slug}` receives the config of one page and returns it. It works for any page, with or without abilities. This example adds a field to the page `my-plugin-settings`:
@@ -212,6 +214,8 @@ add_filter( 'wp_sockets_page_config_my-plugin-settings', function ( $config ) {
 
 Add your callback before `init` priority 100, when the package registers the settings: otherwise your change comes too late for the rules that saves are checked with. The filter is applied every time the package reads its pages, so a callback runs several times in a request. It should only change the config it receives. A return that is not an array is ignored, and the page keeps its config.
 
-A callback may read settings through the package's object. While a callback runs, the pages of the plugin whose page is being filtered are read without this filter. So the callback sees that page, and that plugin's other pages, without the changes that callbacks make. A field that another callback adds, for example, is not there. The pages of any other plugin, read through that other plugin's object, are filtered.
+A callback may read settings through the object of the plugin that has the page. While a callback runs, the pages of the plugin whose page is being filtered are read without this filter. So the callback sees that page, and that plugin's other pages, without the changes that callbacks make. A field that another callback adds, for example, is not there. The pages of any other plugin, read through that other plugin's object, are filtered.
+
+A plugin's object reaches its own pages only. If your add-on adds a field to another plugin's page, your own object cannot read it: `get_setting()` returns the fallback. Read the field through the object of the plugin that has the page, or with `get_option()`, which returns what is stored, without defaults. Code run through `wp eval` or another `eval()` is a caller of its own, and its object has no pages but those that such code registers.
 
 If two plugins each have a page with the same slug, whatever their versions, the callback is applied to both pages. See [Two plugins, two versions](README.md#two-plugins-two-versions).

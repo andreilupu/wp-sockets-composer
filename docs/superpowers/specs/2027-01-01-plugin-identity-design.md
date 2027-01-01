@@ -105,8 +105,8 @@ that file's owner. The owner is, in this order:
 2. Inside a registered theme root: the theme's folder. A child theme and its parent are two
    owners.
 3. Anywhere else: the folder of the calling file.
-4. When the caller is not a real file (eval'd code, or no caller): the folder of the package
-   copy.
+4. When the caller is not a real file (eval'd code, or no caller), or WordPress is not loaded: the
+   folder of the package copy.
 
 For rules 1 and 2 the calling file is matched against each root as WordPress names it and as
 its real path, and against the real paths WordPress registered for symlinked plugin folders. PHP
@@ -124,7 +124,8 @@ plugin returns the same object, from whichever folder that version's package was
 - `Sockets` is one object per owner, per version. It no longer has a single instance.
 - `Core` is one registry per owner: the pages, the refused pages, the options it registered, the
   screens it built, the pages without a screen, and the guard against a page filter reading the
-  pages again. Each registry hooks `admin_menu`, `admin_enqueue_scripts` and `init` for itself.
+  pages again. Each registry hooks `admin_menu`, `admin_enqueue_scripts`, `init` and `wp_loaded`
+  for itself.
 - `Abilities` stays static, and works on the registry of the page it is asked about. It
   registers categories and abilities for every registry of its version, in the order in which
   the plugins first registered a page. Settings are registered in that same order, so one plugin
@@ -147,6 +148,12 @@ The same as between two versions today, because the checks are the same code:
 
 "Later" is the order in which the plugins first registered a page. That is the order WordPress
 loads them when both register on the same hook and priority.
+
+The option check runs when settings are registered, when a page is registered after that, and once
+more for every page with the `option` store on `wp_loaded`, when every plugin has registered its
+settings. A page registered on `init` at priority 100 can come before another plugin's settings in
+that same priority. If its option turns out to be one of them, it is refused on `wp_loaded`, with the
+same notice. A page with a store of its own is checked again when the menu is built.
 
 Two things follow from using the same code, and stay:
 
@@ -185,13 +192,23 @@ the page and the label of the plugin that lost it.
 - Plugins that load the package through one shared file outside their own folders (one
   must-use loader that requires it for several plugins) are one owner and replace each other's
   pages as today. The explicit identity of approach C would solve it.
-- A symlinked plugin folder that WordPress has not registered falls to rule 3: files in
+- A symlinked plugin folder that WordPress has not registered falls to rule 3, and so do a
+  symlinked theme folder and a plugin outside the plugins, must-use and theme folders: files in
   different subfolders are then different owners. Keep the `require` in one file.
 - WordPress registers no real path for a symlinked single-file plugin. Two of them whose real
   files sit in one folder are one owner.
 - Two plugins that both register a page after settings were registered, on the same option, are
-  both accepted without a notice: neither has a setting for the check to see. Two versions do
-  the same today.
+  both accepted without a notice: neither has a setting for the check to see, on `wp_loaded`
+  either. Two versions do the same.
+- Two plugins on one version whose folders have the same name (for example one in the plugins folder
+  and one in the must-use folder) have the same label in notices, so an identical loss is reported
+  once.
+- A plugin whose first page is registered inside `wp_abilities_api_categories_init` or
+  `wp_abilities_api_init` may get no abilities, and the message may be WordPress's "category is not
+  registered" instead of the package's notice. Register pages on `init` or earlier.
+- The twelve clash runs use plugins identified by rule 3: the fixture folders are outside the plugins
+  folder. Rule 1 is covered by the owner test and by one entry-file check with real files in the
+  plugins folder.
 - Two plugins that raise the same notice text from `Fields` or `Abilities` (the same slug with
   the same mistake) get one notice, because notices are de-duplicated per version by their
   text.
