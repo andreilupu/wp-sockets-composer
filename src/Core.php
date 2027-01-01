@@ -35,11 +35,11 @@ class Core {
 	protected $pages = array();
 
 	/**
-	 * Slugs of the pages whose config filter is running now.
+	 * Whether a page config filter of this copy is running now.
 	 *
-	 * @var array<string|int, true>
+	 * @var bool
 	 */
-	private $filtering = array();
+	private $filtering = false;
 
 	/**
 	 * Main Core Instance.
@@ -98,29 +98,27 @@ class Core {
 	 * @return array
 	 */
 	public function get_pages() {
-		$pages = array();
-		foreach ( $this->pages as $slug => $config ) {
-			// A callback that reads the pages would otherwise run itself again, without end.
-			if ( isset( $this->filtering[ $slug ] ) ) {
-				$pages[ $slug ] = $config;
-				continue;
-			}
+		// A callback that reads the pages would otherwise run the callbacks again, without end.
+		if ( $this->filtering ) {
+			return $this->pages;
+		}
 
-			$this->filtering[ $slug ] = true;
-			try {
+		$pages           = array();
+		$this->filtering = true;
+		try {
+			foreach ( $this->pages as $slug => $config ) {
 				/**
 				 * Filter the config of one page, each time the pages are read.
 				 *
-				 * Inside its own callback a page's config is read unfiltered.
+				 * Inside a callback of this filter every page of this copy is read unfiltered.
 				 *
 				 * @param array $config The page's config. A return that is not an array is ignored.
 				 */
-				$filtered = apply_filters( "wp_sockets_page_config_{$slug}", $config );
-			} finally {
-				unset( $this->filtering[ $slug ] );
+				$filtered       = apply_filters( "wp_sockets_page_config_{$slug}", $config );
+				$pages[ $slug ] = is_array( $filtered ) ? $filtered : $config;
 			}
-
-			$pages[ $slug ] = is_array( $filtered ) ? $filtered : $config;
+		} finally {
+			$this->filtering = false;
 		}
 		return $pages;
 	}

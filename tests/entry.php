@@ -106,13 +106,68 @@ $outer = $api->get_settings( 'fx-off' );
 check( 'a callback can read its own page, which it gets unfiltered', isset( $outer['added'] ) && isset( $inner['plain'] ) && ! isset( $inner['added'] ) );
 remove_filter( 'wp_sockets_page_config_fx-off', $own );
 
-$of_off   = $adds( 'fx-basic', 'added_off' );
-$of_basic = $adds( 'fx-off', 'added_basic' );
+$calls = array();
+$count = function ( string $slug, callable $callback ) use ( &$calls ) {
+	return function ( $config ) use ( $slug, $callback, &$calls ) {
+		$calls[ $slug ] = ( $calls[ $slug ] ?? 0 ) + 1;
+		// A broken guard would otherwise run these for hours.
+		if ( array_sum( $calls ) > 500 ) {
+			throw new OverflowException( 'fx' );
+		}
+		return $callback( $config );
+	};
+};
+$ids   = function ( array $config ) {
+	return array_column( $config['sockets'], 'id' );
+};
+
+$of_off   = $count( 'fx-off', $adds( 'fx-basic', 'added_off' ) );
+$of_basic = $count( 'fx-basic', $adds( 'fx-off', 'added_basic' ) );
 add_filter( 'wp_sockets_page_config_fx-off', $of_off );
 add_filter( 'wp_sockets_page_config_fx-basic', $of_basic );
-check( 'two callbacks can read each other\'s page, and both changes apply', array_key_exists( 'added_off', $api->get_settings( 'fx-off' ) ) && array_key_exists( 'added_basic', $api->get_settings( 'fx-basic' ) ) );
+$pages = Core::instance()->get_pages();
+check( 'two callbacks can read each other\'s page, and both changes apply', in_array( 'added_off', $ids( $pages['fx-off'] ), true ) && in_array( 'added_basic', $ids( $pages['fx-basic'] ), true ) );
+check( 'and each runs once for one read', 1 === ( $calls['fx-off'] ?? 0 ) && 1 === ( $calls['fx-basic'] ?? 0 ) );
 remove_filter( 'wp_sockets_page_config_fx-off', $of_off );
 remove_filter( 'wp_sockets_page_config_fx-basic', $of_basic );
+
+$inner  = null;
+$of_off = $adds( 'fx-basic', 'added_off', $inner );
+$other  = $adds( 'fx-off', 'added_basic' );
+add_filter( 'wp_sockets_page_config_fx-off', $of_off );
+add_filter( 'wp_sockets_page_config_fx-basic', $other );
+$pages = Core::instance()->get_pages();
+check( 'inside a callback another page is unfiltered, and filtered outside it', is_array( $inner ) && array() !== $inner && ! array_key_exists( 'added_basic', $inner ) && in_array( 'added_basic', $ids( $pages['fx-basic'] ), true ) );
+remove_filter( 'wp_sockets_page_config_fx-off', $of_off );
+remove_filter( 'wp_sockets_page_config_fx-basic', $other );
+
+// Every page's callback reads every page. A page with a store of its own answers with a notice.
+$slugs = array_keys( Core::instance()->get_pages() );
+$every = array();
+foreach ( $slugs as $slug ) {
+	$every[ $slug ] = $count(
+		$slug,
+		function ( $config ) use ( $slugs ) {
+			foreach ( $slugs as $other ) {
+				fx_sockets()->get_settings( $other );
+			}
+			return $config;
+		}
+	);
+	add_filter( "wp_sockets_page_config_{$slug}", $every[ $slug ] );
+}
+add_filter( 'doing_it_wrong_trigger_error', '__return_false' );
+$calls = array();
+try {
+	Core::instance()->get_pages();
+} catch ( OverflowException $e ) {
+	echo "stopped after 500 calls\n";
+}
+check( 'callbacks on every page, reading every page, each run once for one read', count( $slugs ) > 2 && array_fill_keys( $slugs, 1 ) === $calls );
+remove_filter( 'doing_it_wrong_trigger_error', '__return_false' );
+foreach ( $every as $slug => $callback ) {
+	remove_filter( "wp_sockets_page_config_{$slug}", $callback );
+}
 
 $throw = true;
 $once  = function ( $config ) use ( &$throw, $text ) {
