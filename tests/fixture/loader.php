@@ -2,7 +2,7 @@
 /**
  * Must-use plugin that loads the package and the fixture pages in the wp-env site.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require_once WP_CONTENT_DIR . '/wp-sockets-pkg/vendor/autoload.php';

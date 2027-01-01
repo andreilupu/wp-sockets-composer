@@ -2,10 +2,10 @@
 /**
  * Validation of normal saves, and the standard form of a page's values.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
-namespace WPSockets\Core;
+namespace WPSockets\V0_2_0_alpha_1_dev;
 
 /**
  * Class Settings

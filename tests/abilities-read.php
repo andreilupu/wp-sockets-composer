@@ -2,13 +2,13 @@
 /**
  * Registration of the abilities, and the describe and get abilities.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
 
-use WPSockets\Core\{Abilities, Core};
-use function WPSockets\Core\wp_sockets_register_page;
+use WPSockets\V0_2_0_alpha_1_dev\{Abilities, Core};
+use function WPSockets\V0_2_0_alpha_1_dev\wp_sockets_register_page;
 
 // Everything the package reports while abilities register, on the first use below.
 $reported = array();

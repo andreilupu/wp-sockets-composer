@@ -2,11 +2,11 @@
 /**
  * WP Sockets Core Class
  *
- * @package WPSockets\Core
+ * @package WPSockets
  * @since   1.0.0
  */
 
-namespace WPSockets\Core;
+namespace WPSockets\V0_2_0_alpha_1_dev;
 
 /**
  * Class Core

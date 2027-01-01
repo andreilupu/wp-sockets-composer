@@ -2,10 +2,10 @@
 /**
  * Abilities generated from a page's config.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
-namespace WPSockets\Core;
+namespace WPSockets\V0_2_0_alpha_1_dev;
 
 /**
  * Class Abilities

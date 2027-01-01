@@ -2,12 +2,12 @@
 /**
  * Normal saves through the REST settings endpoint.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
-use WPSockets\Core\Core;
-use WPSockets\Core\Settings;
+use WPSockets\V0_2_0_alpha_1_dev\Core;
+use WPSockets\V0_2_0_alpha_1_dev\Settings;
 fx_reset();
 function fx_save( $option, $value ) {
 	$r = new WP_REST_Request( 'POST', '/wp/v2/settings' );

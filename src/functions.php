@@ -2,13 +2,13 @@
 /**
  * WP Sockets Helper Functions
  *
- * @package WPSockets\Core
+ * @package WPSockets
  * @since   1.0.0
  */
 
-namespace WPSockets\Core;
+namespace WPSockets\V0_2_0_alpha_1_dev;
 
-use WPSockets\Core\Core;
+use WPSockets\V0_2_0_alpha_1_dev\Core;
 
 /**
  * Register a new WP Socket (Admin Page).

@@ -2,13 +2,13 @@
 /**
  * Casting, validating, sanitizing and preparing field values.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
-use WPSockets\Core\Core;
-use WPSockets\Core\Fields;
-use WPSockets\Core\Values;
+use WPSockets\V0_2_0_alpha_1_dev\Core;
+use WPSockets\V0_2_0_alpha_1_dev\Fields;
+use WPSockets\V0_2_0_alpha_1_dev\Values;
 $pages = Core::instance()->get_pages();
 $f     = Fields::from_page( $pages['fx-basic'] );
 check( 'cast checkbox strings', true === Values::cast( $f['enabled'], '1' ) && true === Values::cast( $f['enabled'], 'on' ) && false === Values::cast( $f['enabled'], '0' ) && false === Values::cast( $f['enabled'], '' ) );

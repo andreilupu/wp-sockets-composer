@@ -2,13 +2,13 @@
 /**
  * The update ability and the change history.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
 
-use WPSockets\Core\{Abilities, History};
-use function WPSockets\Core\wp_sockets_register_page;
+use WPSockets\V0_2_0_alpha_1_dev\{Abilities, History};
+use function WPSockets\V0_2_0_alpha_1_dev\wp_sockets_register_page;
 
 /**
  * Whether a result is an error with one of these codes.

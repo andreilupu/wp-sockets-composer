@@ -2,12 +2,12 @@
 /**
  * The undo and reset abilities.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
 
-use function WPSockets\Core\wp_sockets_register_page;
+use function WPSockets\V0_2_0_alpha_1_dev\wp_sockets_register_page;
 
 /**
  * Whether a result is an error with this code.

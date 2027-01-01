@@ -1,0 +1,36 @@
+<?php
+/**
+ * The version in Sockets::VERSION agrees with every namespace of the package.
+ *
+ * @package WPSockets
+ */
+
+use WPSockets\V0_2_0_alpha_1_dev\Sockets;
+
+require __DIR__ . '/lib.php';
+
+$root    = dirname( __DIR__ );
+$version = Sockets::VERSION;
+$ns      = 'WPSockets\\V' . preg_replace( '/[^A-Za-z0-9]/', '_', $version );
+$named   = '/^namespace ' . preg_quote( $ns, '/' ) . ';$/m';
+
+check( 'the version has the accepted form', 1 === preg_match( '/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(alpha|beta|rc)\.(0|[1-9]\d*))?(-dev)?$/D', $version ) );
+check( 'the API class is in the namespace of its version', $ns . '\\Sockets' === Sockets::class && $version === Sockets::instance()->version() );
+foreach ( glob( $root . '/src/*.php' ) as $file ) {
+	$code = file_get_contents( $file );
+	check( basename( $file ) . ' declares that namespace', 1 === preg_match( $named, $code ) );
+	check( basename( $file ) . ' has the unstamped @package tag', 1 === preg_match( '/^ \* @package WPSockets$/m', $code ) );
+}
+$composer = json_decode( file_get_contents( $root . '/composer.json' ), true );
+check( 'composer.json maps that namespace, and no other, to src/', array( $ns . '\\' => 'src/' ) === $composer['autoload']['psr-4'] );
+$map = require $root . '/vendor/composer/autoload_psr4.php';
+check( "Composer's generated map agrees (else run composer dump-autoload)", isset( $map[ $ns . '\\' ] ) && 1 === count( preg_grep( '/^WPSockets\\\\/', array_keys( $map ) ) ) );
+$stale = array();
+foreach ( array_merge( glob( $root . '/src/*.php' ), glob( $root . '/tests/*.php' ), glob( $root . '/tests/fixture/*.php' ) ) as $file ) {
+	if ( false !== strpos( file_get_contents( $file ), 'WPSockets\\Core' ) ) {
+		$stale[] = basename( $file );
+	}
+}
+check( 'no file names the old namespace', array() === $stale );
+
+finish();

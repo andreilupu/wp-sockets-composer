@@ -2,10 +2,10 @@
 /**
  * Fixture pages for the test harness.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
-use function WPSockets\Core\wp_sockets_register_page;
+use function WPSockets\V0_2_0_alpha_1_dev\wp_sockets_register_page;
 
 add_action(
 	'init',

@@ -2,13 +2,13 @@
 /**
  * The storage standard: the `store` page setting, reading settings, and the helpers for a custom store.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
 require __DIR__ . '/lib.php';
 
-use WPSockets\Core\Core;
-use function WPSockets\Core\{wp_sockets_get_setting, wp_sockets_get_settings, wp_sockets_register_page, wp_sockets_sanitize_settings, wp_sockets_validate_settings};
+use WPSockets\V0_2_0_alpha_1_dev\Core;
+use function WPSockets\V0_2_0_alpha_1_dev\{wp_sockets_get_setting, wp_sockets_get_settings, wp_sockets_register_page, wp_sockets_sanitize_settings, wp_sockets_validate_settings};
 
 $reported = array();
 add_action(

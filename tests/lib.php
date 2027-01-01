@@ -2,10 +2,10 @@
 /**
  * Helpers shared by the test files run through `wp eval-file`.
  *
- * @package WPSockets\Core
+ * @package WPSockets
  */
 
-use WPSockets\Core\Core;
+use WPSockets\V0_2_0_alpha_1_dev\Core;
 
 $GLOBALS['fx_checks'] = array(
 	'passed' => 0,
